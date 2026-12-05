@@ -1,14 +1,14 @@
-# VeriPatch Design Specification
+# MultiGents Design Specification
 
 ## 1. Overview, Intent and Sizing
 
-**Proposed Project Name:** VeriPatch (proposed working name that can be changed at any time)
+**Project Name:** MultiGents
 
 **Sizing:** Full project, scoped tightly to a shippable, tested and benchmarked v1 within 1 to 2 weeks.
 
 **Intent and Motivation**
 
-VeriPatch is a self-hosted, resilient multi-agent bug triage and verified patch pipeline for Python repositories. It runs locally through Ollama with explicit agent failure handling, durable PostgreSQL checkpointing, containerised test execution, live Server-Sent Events (SSE) observability, human-in-the-loop approval and a reproducible evaluation suite.
+MultiGents is a self-hosted, resilient multi-agent bug triage and verified patch pipeline for Python repositories. It runs locally through Ollama with explicit agent failure handling, durable PostgreSQL checkpointing, containerised test execution, live Server-Sent Events (SSE) observability, human-in-the-loop approval and a reproducible evaluation suite.
 
 The project is built to fill the stateful agentic orchestration gap on an AI/ML and Software Engineering internship resume targeting mid-January 2027 roles in Kuala Lumpur, Selangor and Penang. It complements existing work in enterprise RAG (`handbook-desk`), bioacoustic ML and IoT microservices (`TermaGuard.AI`), and TinyML (`Edge-AI Fall Detection`), demonstrating production software engineering rigour applied to multi-agent LLM systems.
 
@@ -23,11 +23,11 @@ The project is built to fill the stateful agentic orchestration gap on an AI/ML 
 3. Run 100% locally via Ollama (`qwen2.5:7b` already installed and `qwen2.5-coder:7b` recommended as an optional drop-in), while keeping the LLM client pluggable for any OpenAI-compatible API through environment variables.
 4. Execute untrusted patched code inside an isolated ephemeral Docker sandbox (`--network none`, strict memory, CPU, PID and timeout limits, non-root user and allowlisted commands only).
 5. Deliver a focused React and TypeScript web dashboard with live SSE node transitions, a failure and recovery timeline, unified diff preview, test logs and Approve, Request Revision, Reject and Resume controls.
-6. Build a quantitative benchmark harness containing 20 seeded Python mini-repo bug cases (including 2 unreproducible control cases) comparing a Single-Shot LLM baseline against the VeriPatch Verified Multi-Agent Loop.
+6. Build a quantitative benchmark harness containing 20 seeded Python mini-repo bug cases (including 2 unreproducible control cases) comparing a Single-Shot LLM baseline against the MultiGents Verified Multi-Agent Loop.
 
 ### Non-Goals (v1)
 
-- Live GitHub App integrations, webhooks or automatic remote Pull Request creation. Version 1 exports a verified `.patch` artifact and optionally creates a new local Git branch `veripatch/<run_id>` after human approval.
+- Live GitHub App integrations, webhooks or automatic remote Pull Request creation. Version 1 exports a verified `.patch` artifact and optionally creates a new local Git branch `multigents/<run_id>` after human approval.
 - Non-Python repositories or test runners. Version 1 supports Python repositories using `pytest` and `ruff`.
 - Multi-user authentication, role-based access control or cloud multi-tenant hosting. Version 1 is a single-operator local deployment orchestrated with Docker Compose.
 - Arbitrary LLM shell access or runtime `pip install` inside the sandbox. All sandbox commands are strictly allowlisted and executed offline.
@@ -44,7 +44,7 @@ The project is built to fill the stateful agentic orchestration gap on an AI/ML 
 ## 3. Hardware and Environment Constraints
 
 - **Host Machine:** Windows workstation with an NVIDIA GeForce RTX 3060 Laptop GPU (~6 GB VRAM) and 16 GB system RAM. Python 3.12, `uv`, Docker 29.5, Node 24, Git and Ollama (`qwen2.5:7b`) are already installed.
-- **Local Runtime Topology (Design Call):** The FastAPI backend runs natively on the Windows host via `uv` and talks directly to native Ollama (`http://localhost:11434`) and local Git repositories, while PostgreSQL 16 runs via Docker Compose and ephemeral `veripatch-sandbox:latest` containers are launched via the host Docker daemon. Running the backend natively avoids brittle Docker-out-of-Docker Windows bind-mount path translation when staging arbitrary local repositories.
+- **Local Runtime Topology (Design Call):** The FastAPI backend runs natively on the Windows host via `uv` and talks directly to native Ollama (`http://localhost:11434`) and local Git repositories, while PostgreSQL 16 runs via Docker Compose and ephemeral `multigents-sandbox:latest` containers are launched via the host Docker daemon. Running the backend natively avoids brittle Docker-out-of-Docker Windows bind-mount path translation when staging arbitrary local repositories.
 - **Sequential LLM Execution:** Local 7B inference must run sequentially through a worker queue with concurrency 1 by default so Ollama does not thrash VRAM or RAM across parallel runs.
 - **Compact Context Budget:** Every agent prompt targets under 8,000 tokens per call by passing deterministic, line-numbered file slices rather than dumping entire repositories.
 - **Zero Paid API Dependency:** The entire application, benchmark suite and fault-injection tests must run offline with local Ollama, with optional OpenAI-compatible provider configuration via environment variables.
@@ -65,13 +65,13 @@ The project is built to fill the stateful agentic orchestration gap on an AI/ML 
 
 ### 5.1 Repository Isolation Model
 
-Each run accepts a local Git repository path (or a built-in benchmark case identifier), a plain-text bug report or CI log, an optional allowlisted `test_command` (defaulting to `pytest -q`), optional `allow_test_edits` (defaulting to `False`, immutable to all agents), an optional `sandbox_image` override (defaulting to `veripatch-sandbox:latest`) and optional budget overrides.
+Each run accepts a local Git repository path (or a built-in benchmark case identifier), a plain-text bug report or CI log, an optional allowlisted `test_command` (defaulting to `pytest -q`), optional `allow_test_edits` (defaulting to `False`, immutable to all agents), an optional `sandbox_image` override (defaulting to `multigents-sandbox:latest`) and optional budget overrides.
 
-During `prepare_workspace`, the backend copies or clones the repository into an isolated staging directory at `data/runs/<run_id>/workspace` and records `base_commit`. The original repository is never modified during triage, planning, coding or verification. Only after explicit human `APPROVE` does `finalize_export` write `data/runs/<run_id>/verified.patch` and optionally create a new local branch `veripatch/<run_id>` in the source repository without touching `main` or `master`.
+During `prepare_workspace`, the backend copies or clones the repository into an isolated staging directory at `data/runs/<run_id>/workspace` and records `base_commit`. The original repository is never modified during triage, planning, coding or verification. Only after explicit human `APPROVE` does `finalize_export` write `data/runs/<run_id>/verified.patch` and optionally create a new local branch `multigents/<run_id>` in the source repository without touching `main` or `master`.
 
 ### 5.2 Docker Sandbox Architecture
 
-A prebuilt image (`veripatch-sandbox:latest`) extends `python:3.12-slim` with `pytest`, `ruff`, `git` and a non-root user `runner`. **Target Repository Dependency Scope (Design Call):** All 20 built-in benchmark cases use only the Python standard library and `pytest`, while operators running external local repositories with third-party dependencies may supply a prebuilt custom `sandbox_image` in the run configuration instead of running `pip install` online. Every test or lint run executes in a fresh ephemeral container with strict isolation flags.
+A prebuilt image (`multigents-sandbox:latest`) extends `python:3.12-slim` with `pytest`, `ruff`, `git` and a non-root user `runner`. **Target Repository Dependency Scope (Design Call):** All 20 built-in benchmark cases use only the Python standard library and `pytest`, while operators running external local repositories with third-party dependencies may supply a prebuilt custom `sandbox_image` in the run configuration instead of running `pip install` online. Every test or lint run executes in a fresh ephemeral container with strict isolation flags.
 
 - **Network:** `--network none`
 - **Resources:** `--memory 512m`, `--cpus 1.0`, `--pids-limit 128`
@@ -132,7 +132,7 @@ Only when all checks pass does the node reset the workspace (`git checkout -- .`
    - From `ESCALATED_HUMAN`: permits `REJECT` or `REVISE(feedback)` (never `APPROVE`, preserving 0% unverified patch leakage).
    - From `PAUSED_INFRA_ERROR`: permits `RETRY_FROM_CHECKPOINT` (resets `infra_retry_count` to `0` and retries the failed node) or `REJECT`.
    - **Revision Budget Policy (Design Call):** Submitting `REVISE(feedback)` increments `revision_round` (up to `max_revision_rounds = 3`), resets `repair_attempt` to `0`, clears `attempted_patch_hashes` for the new human guidance, extends `max_total_tokens` by `20000` if the token budget was previously exhausted and routes back to `coder_agent`. Once `revision_round >= max_revision_rounds`, `REVISE` is disabled in both the API and UI.
-8. **`finalize_export` (Deterministic):** Runs only after `APPROVE` on a verified passing patch. Writes `data/runs/<run_id>/verified.patch`, optionally creates branch `veripatch/<run_id>` in the target repository and marks the run `APPROVED`.
+8. **`finalize_export` (Deterministic):** Runs only after `APPROVE` on a verified passing patch. Writes `data/runs/<run_id>/verified.patch`, optionally creates branch `multigents/<run_id>` in the target repository and marks the run `APPROVED`.
 
 ---
 
@@ -187,12 +187,12 @@ Under every failure class above, the original target repository remains complete
 
 The repository includes 20 self-contained Python mini-repo bug cases spanning boundary and off-by-one bugs, exception and edge-case handling, data parsing and validation, stateful caching defects, multi-file logic bugs and 2 intentionally unreproducible control cases.
 
-A CLI harness (`uv run python -m veripatch.eval.benchmark`) executes two modes using the same local Ollama model and outputs reproducible JSON and Markdown tables.
+A CLI harness (`uv run python -m multigents.eval.benchmark`) executes two modes using the same local Ollama model and outputs reproducible JSON and Markdown tables.
 
 - **Single-Shot Baseline:** One LLM call given the bug report and relevant files, followed by direct patch application and `pytest` verification.
-- **VeriPatch Pipeline:** Full multi-agent verified graph with Patch Guard, bounded retries and failure recovery.
+- **MultiGents Pipeline:** Full multi-agent verified graph with Patch Guard, bounded retries and failure recovery.
 
-**Reported Metrics:** Pass Rate (Baseline vs VeriPatch), Retry Recovery Rate (cases solved on attempts 2 to 3 after failing attempt 1), Unreproducible Control Precision, Unverified Patch Leakage (target 0%), Mean Latency and Token Usage.
+**Reported Metrics:** Pass Rate (Baseline vs MultiGents), Retry Recovery Rate (cases solved on attempts 2 to 3 after failing attempt 1), Unreproducible Control Precision, Unverified Patch Leakage (target 0%), Mean Latency and Token Usage.
 
 ### Fault-Injection Test Suite (`tests/fault_injection/`)
 
@@ -209,7 +209,7 @@ An automated Pytest suite uses deterministic mock LLM and sandbox adapters to in
 
 ## 9. What Is Left to the Builder
 
-- Internal Python module organisation inside `backend/src/veripatch/` and React component structure inside `frontend/src/`.
+- Internal Python module organisation inside `backend/src/multigents/` and React component structure inside `frontend/src/`.
 - Visual styling, colour palette and typography details for the web dashboard (keeping a clean, technical developer-tool aesthetic).
 - Prompt wording iteration against `qwen2.5:7b` and `qwen2.5-coder:7b` during benchmark tuning.
 - Specific Docker Compose port mappings and `.env.example` default values.
