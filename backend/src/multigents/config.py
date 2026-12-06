@@ -5,6 +5,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
 
 class Settings(BaseSettings):
     """Runtime configuration for local Ollama, PostgreSQL, sandbox and worker queue."""
@@ -17,10 +19,10 @@ class Settings(BaseSettings):
     postgres_dsn: str = "postgresql://multigents:multigents@localhost:5432/multigents"
     sandbox_image: str = "multigents-sandbox:latest"
     worker_concurrency: int = 1
-    data_dir: Path = Path("data")
+    data_dir: Path = _REPO_ROOT / "data"
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(_REPO_ROOT / ".env", ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )

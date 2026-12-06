@@ -16,6 +16,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from multigents.api import create_app, create_default_app
 from multigents.config import Settings
+from multigents.graph import InvalidHumanActionError
 from multigents.llm import LLMInfraError, LLMResponse
 from multigents.schemas import (
     AgentError,
@@ -39,8 +40,9 @@ from multigents.storage import (
     PostgresRunRepository,
     RunRecord,
     build_checkpoint_serializer,
+    utc_now_iso,
 )
-from multigents.worker import SequentialRunWorker
+from multigents.worker import DecisionConflictError, SequentialRunWorker
 
 
 class ConcurrencyTrackingFakeLLM(FakeLLMClient):
@@ -120,13 +122,26 @@ def _bad_patch(expr: str, summary: str) -> PatchProposal:
     )
 
 
+def _extract_sse_frames(lines: list[str]) -> list[tuple[str, str]]:
+    frames: list[tuple[str, str]] = []
+    current_event = "message"
+    for line in lines:
+        if not line.strip():
+            current_event = "message"
+            continue
+        if line.startswith("event:"):
+            current_event = line[len("event:") :].strip()
+        elif line.startswith("data:"):
+            raw = line[len("data:") :].strip()
+            frames.append((current_event, raw))
+    return frames
+
+
 def _extract_sse_events(lines: list[str]) -> list[TraceEvent]:
     events: list[TraceEvent] = []
-    for line in lines:
-        if line.startswith("data:"):
-            raw = line[len("data:") :].strip()
-            if raw:
-                events.append(TraceEvent.model_validate_json(raw))
+    for event_name, raw in _extract_sse_frames(lines):
+        if raw and event_name != "stream_end":
+            events.append(TraceEvent.model_validate_json(raw))
     return events
 
 
@@ -998,3 +1013,200 @@ async def test_create_default_app_lifespan_closes_pool_on_shutdown_and_startup_f
     assert pool_fail.open_calls == 1
     assert pool_fail.close_calls == 1
     assert pool_fail.closed is True
+
+
+async def test_sse_stream_emits_stream_end_on_natural_completion(
+    make_sample_git_repo: Path,
+    fake_llm_happy: FakeLLMClient,
+    fake_sandbox_fix_passes: FakeSandboxRunner,
+    tmp_path: Path,
+) -> None:
+    """Verify SSE endpoint emits a final stream_end event when subscribe finishes naturally."""
+    repo = InMemoryRunRepository()
+    async with aiosqlite.connect(str(tmp_path / "cp_sse_end.db")) as conn:
+        cp = AsyncSqliteSaver(conn, serde=build_checkpoint_serializer())
+        worker = SequentialRunWorker(
+            repo=repo,
+            checkpointer=cp,
+            llm=fake_llm_happy,
+            sandbox=fake_sandbox_fix_passes,
+            runs_root=tmp_path / "runs",
+        )
+        await worker.start()
+        app = create_app(
+            Settings(_env_file=None, data_dir=tmp_path / "data"),
+            repo,
+            worker,
+            fake_sandbox_fix_passes,
+            fake_llm_happy,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            r = await client.post(
+                "/api/runs",
+                json={"repo_path": str(make_sample_git_repo), "bug_report": "sse end test"},
+            )
+            assert r.status_code == 202
+            run_id = r.json()["run_id"]
+            await worker.wait_idle()
+
+            async with client.stream("GET", f"/api/runs/{run_id}/stream") as sse_res:
+                assert sse_res.status_code == 200
+                lines = [line async for line in sse_res.aiter_lines()]
+            frames = _extract_sse_frames(lines)
+            assert len(frames) >= 2
+            assert frames[-1] == ("stream_end", "{}")
+        await worker.shutdown()
+
+
+async def test_benchmarks_include_repo_path_and_launch_from_benchmark_id(
+    fake_llm_happy: FakeLLMClient,
+    fake_sandbox_fix_passes: FakeSandboxRunner,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Verify GET /api/benchmarks emits repo_path and POST /api/runs materialises benchmark:."""
+    cases_dir = tmp_path / "cases"
+    cases_dir.mkdir()
+    (cases_dir / "case_01.json").write_text(
+        json.dumps(
+            {
+                "case_id": "case_01",
+                "category": "boundary",
+                "title": "Addition sign error",
+                "bug_report": "add(1, 2) returns -1",
+                "expected_reproducible": True,
+                "files": {
+                    "app.py": "def add(a, b):\n    return a - b\n",
+                    "tests/test_app.py": (
+                        "from app import add\n\ndef test_add():\n    assert add(1, 2) == 3\n"
+                    ),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    repo = InMemoryRunRepository()
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data")
+    async with aiosqlite.connect(str(tmp_path / "cp_bench.db")) as conn:
+        cp = AsyncSqliteSaver(conn, serde=build_checkpoint_serializer())
+        worker = SequentialRunWorker(
+            repo=repo,
+            checkpointer=cp,
+            llm=fake_llm_happy,
+            sandbox=fake_sandbox_fix_passes,
+            runs_root=settings.runs_dir,
+        )
+        await worker.start()
+        app = create_app(
+            settings,
+            repo,
+            worker,
+            fake_sandbox_fix_passes,
+            fake_llm_happy,
+            cases_dir=cases_dir,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            bench_res = await client.get("/api/benchmarks")
+            assert bench_res.status_code == 200
+            items = bench_res.json()
+            assert len(items) == 1
+            assert items[0]["repo_path"] == "benchmark:case_01"
+
+            missing_res = await client.post(
+                "/api/runs",
+                json={"repo_path": "benchmark:does_not_exist", "bug_report": "missing"},
+            )
+            assert missing_res.status_code == 404
+
+            create_res = await client.post(
+                "/api/runs",
+                json={"repo_path": "benchmark:case_01", "bug_report": "add(1, 2) returns -1"},
+            )
+            assert create_res.status_code == 202
+            run_id = create_res.json()["run_id"]
+            await worker.wait_idle()
+
+            expected_repo = (settings.runs_dir / "_benchmarks" / "case_01").resolve()
+            assert (expected_repo / ".git").is_dir()
+
+            detail = (await client.get(f"/api/runs/{run_id}")).json()
+            assert Path(detail["config"]["repo_path"]).resolve() == expected_repo
+            assert detail["status"] == "AWAITING_APPROVAL"
+
+            # Re-launching the same benchmark reuses the materialised repo cleanly.
+            second_res = await client.post(
+                "/api/runs",
+                json={"repo_path": "benchmark:case_01", "bug_report": "add(1, 2) returns -1"},
+            )
+            assert second_res.status_code == 202
+            await worker.wait_idle()
+        await worker.shutdown()
+
+    # Verify create_default_app() defaults cases_dir to repo-root benchmarks/cases.
+    repo_root = Path(__file__).resolve().parents[2]
+    monkeypatch.chdir(repo_root / "backend")
+    default_app = create_default_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=default_app),
+        base_url="http://test",
+    ) as client:
+        default_bench = await client.get("/api/benchmarks")
+        assert default_bench.status_code == 200
+        default_items = default_bench.json()
+        assert len(default_items) == 20
+        assert default_items[0]["repo_path"] == "benchmark:case_01"
+
+
+async def test_submit_decision_reverts_status_when_ainvoke_raises_invalid_human_action(
+    fake_llm_happy: FakeLLMClient,
+    fake_sandbox_fix_passes: FakeSandboxRunner,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Verify submit_decision reverts RunRecord.status on InvalidHumanActionError."""
+    repo = InMemoryRunRepository()
+    now = utc_now_iso()
+    record = RunRecord(
+        run_id="run-invalid-resume",
+        thread_id="thread-run-invalid-resume",
+        status=RunStatus.PAUSED_INFRA_ERROR,
+        config=RunConfig(repo_path=str(tmp_path), bug_report="infra pause"),
+        model="qwen2.5:7b",
+        created_at=now,
+        updated_at=now,
+        failed_node=None,
+    )
+    await repo.create_run(record)
+
+    async with aiosqlite.connect(str(tmp_path / "cp_revert.db")) as conn:
+        cp = AsyncSqliteSaver(conn, serde=build_checkpoint_serializer())
+        worker = SequentialRunWorker(
+            repo=repo,
+            checkpointer=cp,
+            llm=fake_llm_happy,
+            sandbox=fake_sandbox_fix_passes,
+            runs_root=tmp_path / "runs",
+        )
+
+        class _InvalidResumeGraph:
+            async def ainvoke(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+                raise InvalidHumanActionError("Cannot retry from checkpoint: invalid failed_node.")
+
+        monkeypatch.setattr(worker, "_build_run_graph", lambda _run_id: _InvalidResumeGraph())
+
+        with pytest.raises(DecisionConflictError, match="invalid failed_node"):
+            await worker.submit_decision(
+                record.run_id,
+                HumanAction(action=HumanActionType.RETRY_FROM_CHECKPOINT),
+            )
+
+        persisted = await repo.get_run(record.run_id)
+        assert persisted is not None
+        assert persisted.status == RunStatus.PAUSED_INFRA_ERROR

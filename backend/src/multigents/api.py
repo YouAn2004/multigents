@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import shutil
+import subprocess
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -18,7 +20,8 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from multigents.config import Settings, get_settings
+from multigents.config import _REPO_ROOT, Settings, get_settings
+from multigents.eval.corpus import BenchmarkCase, load_corpus, materialise_case_repo
 from multigents.graph import InvalidHumanActionError
 from multigents.llm import LLMClient, OllamaOpenAIClient
 from multigents.sandbox import DockerSandboxRunner, SandboxRunner
@@ -78,10 +81,49 @@ def _load_benchmark_metadata(cases_dir: Path | None) -> list[dict[str, Any]]:
         if not isinstance(raw, dict):
             continue
         meta = {k: v for k, v in raw.items() if k not in ("files", "reference_patch")}
+        case_id = str(raw.get("case_id") or path.stem)
+        meta["repo_path"] = f"benchmark:{case_id}"
         if isinstance(raw.get("files"), dict):
             meta["file_names"] = sorted(raw["files"].keys())
         items.append(meta)
     return items
+
+
+def _find_benchmark_case(cases_dir: Path | None, case_id: str) -> BenchmarkCase | None:
+    """Resolve and validate a BenchmarkCase by case_id from cases_dir."""
+    if (
+        not case_id
+        or "/" in case_id
+        or "\\" in case_id
+        or ".." in case_id
+        or cases_dir is None
+        or not cases_dir.is_dir()
+    ):
+        return None
+    for case in load_corpus(cases_dir):
+        if case.case_id == case_id:
+            return case
+    return None
+
+
+def _ensure_benchmark_repo(case: BenchmarkCase, bench_dir: Path) -> Path:
+    """Materialise case into bench_dir if not already a valid Git repository."""
+    if (bench_dir / ".git").is_dir():
+        probe = subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=bench_dir,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if probe.returncode == 0:
+            return bench_dir
+        shutil.rmtree(bench_dir, ignore_errors=True)
+    elif bench_dir.exists():
+        shutil.rmtree(bench_dir, ignore_errors=True)
+    return materialise_case_repo(case, bench_dir)
 
 
 async def _probe_async(check_fn: Callable[[], Awaitable[tuple[bool, str]]]) -> ServiceHealth:
@@ -101,13 +143,11 @@ async def _probe_sync(check_fn: Callable[[], tuple[bool, str]]) -> ServiceHealth
 
 
 def _resolve_default_cases_dir() -> Path | None:
-    """Locate benchmarks/cases relative to working directory or package root."""
-    candidates = (
-        Path("benchmarks/cases"),
-        Path("../benchmarks/cases"),
-        Path(__file__).resolve().parents[3] / "benchmarks" / "cases",
-    )
-    for candidate in candidates:
+    """Locate benchmarks/cases relative to repo root or working directory."""
+    repo_cases = _REPO_ROOT / "benchmarks" / "cases"
+    if repo_cases.is_dir():
+        return repo_cases
+    for candidate in (Path("benchmarks/cases"), Path("../benchmarks/cases")):
         if candidate.is_dir():
             return candidate
     return None
@@ -139,11 +179,28 @@ def create_app(
     app.state.settings = settings
     app.state.repo = repo
     app.state.worker = worker
+    benchmark_lock = asyncio.Lock()
 
     @app.post("/api/runs", status_code=202, response_model=CreateRunResponse)
     async def create_run(config: RunConfig) -> CreateRunResponse:
+        resolved_config = config
+        if config.repo_path.startswith("benchmark:"):
+            case_id = config.repo_path.removeprefix("benchmark:").strip()
+            matched_case = _find_benchmark_case(cases_dir, case_id)
+            if matched_case is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Benchmark case {case_id!r} not found.",
+                )
+            bench_dir = settings.runs_dir / "_benchmarks" / case_id
+            async with benchmark_lock:
+                materialised = await asyncio.to_thread(
+                    _ensure_benchmark_repo, matched_case, bench_dir
+                )
+            resolved_config = config.model_copy(update={"repo_path": str(materialised.resolve())})
+
         run_id = f"run-{uuid4().hex[:12]}"
-        record = await worker.enqueue(run_id, config)
+        record = await worker.enqueue(run_id, resolved_config)
         return CreateRunResponse(run_id=record.run_id, status=record.status)
 
     @app.get("/api/runs", response_model=list[RunRecord])
@@ -165,11 +222,15 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Run {run_id!r} not found.")
 
         async def _event_generator() -> AsyncIterator[dict[str, str]]:
+            disconnected = False
             try:
                 async for event in worker.subscribe(run_id):
                     if await request.is_disconnected():
+                        disconnected = True
                         break
                     yield {"data": event.model_dump_json()}
+                if not disconnected and not await request.is_disconnected():
+                    yield {"event": "stream_end", "data": "{}"}
             except RunNotFoundError:
                 return
 

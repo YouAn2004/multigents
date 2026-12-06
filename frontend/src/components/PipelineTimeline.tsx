@@ -23,32 +23,46 @@ const STAGES: StageDefinition[] = [
 
 const FAILURE_EVENT_STYLES: Record<string, string> = {
   PATCH_GUARD_REJECTED: "border-orange-500/50 bg-orange-500/20 text-orange-200",
+  PATCH_REJECTED: "border-orange-500/50 bg-orange-500/20 text-orange-200",
   SCHEMA_RETRY: "border-amber-500/50 bg-amber-500/20 text-amber-200",
   SCHEMA_VIOLATION: "border-amber-500/50 bg-amber-500/20 text-amber-200",
+  INFRA_RETRY: "border-purple-500/50 bg-purple-500/20 text-purple-200",
   LOOP_DETECTED: "border-rose-500/50 bg-rose-500/20 text-rose-200",
   DUPLICATE_PATCH_LOOP: "border-rose-500/50 bg-rose-500/20 text-rose-200",
   PAUSED_INFRA_ERROR: "border-purple-500/50 bg-purple-500/20 text-purple-200",
-  pause_infra: "border-purple-500/50 bg-purple-500/20 text-purple-200",
+  PAUSE_INFRA: "border-purple-500/50 bg-purple-500/20 text-purple-200",
   INFRA_LLM_UNAVAILABLE: "border-purple-500/50 bg-purple-500/20 text-purple-200",
   INFRA_DOCKER_UNAVAILABLE: "border-purple-500/50 bg-purple-500/20 text-purple-200",
   SANDBOX_TIMEOUT: "border-red-500/50 bg-red-500/20 text-red-200",
   VERIFICATION_FAILED: "border-rose-500/50 bg-rose-500/20 text-rose-200",
+  UNREPRODUCIBLE: "border-zinc-500/50 bg-zinc-500/20 text-zinc-200",
   TOKEN_BUDGET_EXHAUSTED: "border-rose-500/50 bg-rose-500/20 text-rose-200",
   WORKSPACE_ERROR: "border-rose-500/50 bg-rose-500/20 text-rose-200",
-  node_error: "border-rose-500/50 bg-rose-500/20 text-rose-200",
-  escalate: "border-orange-500/50 bg-orange-500/20 text-orange-200",
-  retry_coder: "border-amber-500/50 bg-amber-500/20 text-amber-200",
+  NODE_ERROR: "border-rose-500/50 bg-rose-500/20 text-rose-200",
+  ESCALATE: "border-orange-500/50 bg-orange-500/20 text-orange-200",
+  RETRY_CODER: "border-amber-500/50 bg-amber-500/20 text-amber-200",
 };
 
+function normaliseEventType(eventType: string): string {
+  return eventType.trim().toUpperCase();
+}
+
 function isFailureOrRecoveryEvent(eventType: string): boolean {
-  return eventType in FAILURE_EVENT_STYLES;
+  return normaliseEventType(eventType) in FAILURE_EVENT_STYLES;
 }
 
 function getEventBadgeStyle(eventType: string): string {
-  if (eventType in FAILURE_EVENT_STYLES) {
-    return FAILURE_EVENT_STYLES[eventType];
+  const normalised = normaliseEventType(eventType);
+  if (normalised in FAILURE_EVENT_STYLES) {
+    return FAILURE_EVENT_STYLES[normalised];
   }
-  if (eventType.includes("completed") || eventType.includes("passed") || eventType === "approved") {
+  if (
+    normalised === "NODE_EXIT" ||
+    normalised.includes("COMPLETED") ||
+    normalised.includes("PASSED") ||
+    normalised === "APPROVED" ||
+    normalised === "HUMAN_DECISION"
+  ) {
     return "border-emerald-500/40 bg-emerald-500/15 text-emerald-300";
   }
   return "border-sky-500/30 bg-sky-500/10 text-sky-300";
@@ -100,7 +114,12 @@ function computeStageState(
     return "completed";
   }
 
-  if (status === "RUNNING" && stageIndex === activeStageIndex) {
+  const isTerminalStageExit =
+    lastEvent !== null &&
+    normaliseEventType(lastEvent.event_type) === "NODE_EXIT" &&
+    lastEvent.node === stage.nodes[stage.nodes.length - 1];
+
+  if (status === "RUNNING" && stageIndex === activeStageIndex && !isTerminalStageExit) {
     return "active";
   }
 

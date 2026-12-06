@@ -104,9 +104,20 @@ export function listBenchmarks(): Promise<BenchmarkCase[]> {
 export function subscribeRunEvents(
   runId: string,
   onEvent: (event: TraceEvent) => void,
-  onError?: (error: Event) => void
+  onError?: (error: Event) => void,
+  onStreamEnd?: () => void
 ): () => void {
   const source = new EventSource(`/api/runs/${encodeURIComponent(runId)}/stream`);
+  let closed = false;
+
+  const handleStreamEnd = () => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    source.close();
+    onStreamEnd?.();
+  };
 
   source.onmessage = (messageEvent) => {
     try {
@@ -117,11 +128,21 @@ export function subscribeRunEvents(
     }
   };
 
+  if (typeof source.addEventListener === "function") {
+    source.addEventListener("stream_end", handleStreamEnd);
+  }
+
   source.onerror = (event) => {
-    onError?.(event);
+    if (!closed) {
+      onError?.(event);
+    }
   };
 
   return () => {
+    closed = true;
+    if (typeof source.removeEventListener === "function") {
+      source.removeEventListener("stream_end", handleStreamEnd);
+    }
     source.close();
   };
 }

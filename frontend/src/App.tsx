@@ -21,6 +21,17 @@ import type {
   TraceEvent,
 } from "./types";
 
+const STATE_TRANSITION_EVENTS = new Set([
+  "node_exit",
+  "verification_passed",
+  "verification_failed",
+  "pause_infra",
+  "escalate",
+  "unreproducible",
+  "human_decision",
+  "node_error",
+]);
+
 function eventSignature(ev: TraceEvent): string {
   return `${ev.timestamp}|${ev.node}|${ev.event_type}|${ev.message}`;
 }
@@ -112,6 +123,19 @@ export default function App() {
     };
   }, [refreshAll]);
 
+  const selectedRunSummary = useMemo(
+    () => runs.find((r) => r.run_id === selectedRunId) ?? null,
+    [runs, selectedRunId]
+  );
+
+  const selectedRunStatus =
+    selectedRun?.run_id === selectedRunId
+      ? selectedRun.status
+      : selectedRunSummary?.status;
+
+  const isSelectedRunActive =
+    selectedRunStatus === "QUEUED" || selectedRunStatus === "RUNNING";
+
   useEffect(() => {
     if (!selectedRunId) {
       setSelectedRun(null);
@@ -119,29 +143,123 @@ export default function App() {
       return;
     }
 
+    let cancelled = false;
     setActionError(null);
-    void refreshSelectedRun(selectedRunId);
+
+    void getRunDetail(selectedRunId)
+      .then((detail) => {
+        if (cancelled) {
+          return;
+        }
+        setSelectedRun(detail);
+        setEvents(detail.events);
+        setRuns((prev) =>
+          prev.map((item) => (item.run_id === detail.run_id ? detail : item))
+        );
+      })
+      .catch((error) => {
+        if (cancelled) {
+          return;
+        }
+        setActionError(
+          error instanceof Error ? error.message : "Failed to load run details."
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRunId]);
+
+  useEffect(() => {
+    if (!selectedRunId || !isSelectedRunActive) {
+      return;
+    }
+
+    let cancelled = false;
+    let refreshTimer: number | null = null;
+    let detailInFlight = false;
+    let detailQueued = false;
+
+    const syncDetail = () => {
+      if (cancelled) {
+        return;
+      }
+      if (detailInFlight) {
+        detailQueued = true;
+        return;
+      }
+      detailInFlight = true;
+      void getRunDetail(selectedRunId)
+        .then((detail) => {
+          if (cancelled) {
+            return;
+          }
+          setSelectedRun(detail);
+          setEvents((prev) => {
+            let merged = detail.events;
+            for (const ev of prev) {
+              merged = mergeEvents(merged, ev);
+            }
+            return merged;
+          });
+          setRuns((prev) =>
+            prev.map((item) => (item.run_id === detail.run_id ? detail : item))
+          );
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          detailInFlight = false;
+          if (detailQueued && !cancelled) {
+            detailQueued = false;
+            syncDetail();
+          }
+        });
+    };
+
+    const scheduleTransitionRefresh = () => {
+      if (cancelled || refreshTimer !== null) {
+        return;
+      }
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = null;
+        syncDetail();
+      }, 150);
+    };
 
     const unsubscribe = subscribeRunEvents(
       selectedRunId,
       (incoming) => {
+        if (cancelled) {
+          return;
+        }
         setEvents((prev) => mergeEvents(prev, incoming));
-        void getRunDetail(selectedRunId)
-          .then((detail) => {
-            setSelectedRun(detail);
-            setRuns((prev) =>
-              prev.map((item) => (item.run_id === detail.run_id ? detail : item))
-            );
-          })
-          .catch(() => undefined);
+        if (STATE_TRANSITION_EVENTS.has(incoming.event_type.trim().toLowerCase())) {
+          scheduleTransitionRefresh();
+        }
       },
-      () => undefined
+      () => undefined,
+      () => {
+        if (cancelled) {
+          return;
+        }
+        if (refreshTimer !== null) {
+          window.clearTimeout(refreshTimer);
+          refreshTimer = null;
+        }
+        syncDetail();
+      }
     );
 
     return () => {
+      cancelled = true;
+      if (refreshTimer !== null) {
+        window.clearTimeout(refreshTimer);
+        refreshTimer = null;
+      }
       unsubscribe();
     };
-  }, [selectedRunId, refreshSelectedRun]);
+  }, [selectedRunId, isSelectedRunActive]);
 
   useEffect(() => {
     const hasActiveRun = runs.some(
@@ -153,7 +271,7 @@ export default function App() {
 
     const pollTimer = window.setInterval(() => {
       void listRuns().then(setRuns).catch(() => undefined);
-      if (selectedRunId) {
+      if (selectedRunId && isSelectedRunActive) {
         void refreshSelectedRun(selectedRunId);
       }
     }, 3000);
@@ -161,7 +279,7 @@ export default function App() {
     return () => {
       window.clearInterval(pollTimer);
     };
-  }, [runs, selectedRunId, refreshSelectedRun]);
+  }, [runs, selectedRunId, isSelectedRunActive, refreshSelectedRun]);
 
   const handleCreateRun = async (config: RunConfig) => {
     setIsLaunching(true);

@@ -361,6 +361,7 @@ class SequentialRunWorker:
                     async with event_lock:
                         self._active_run_ids.add(run_id)
 
+                    previous_status = record.status
                     base_duration_ms = record.duration_ms
                     started = time.monotonic()
                     try:
@@ -390,6 +391,10 @@ class SequentialRunWorker:
                         return updated
                     except InvalidHumanActionError as exc:
                         await self._flush_events(run_id)
+                        record = record.model_copy(
+                            update={"status": previous_status, "updated_at": utc_now_iso()}
+                        )
+                        await self._repo.update_run(record)
                         raise DecisionConflictError(str(exc)) from exc
                     except asyncio.CancelledError:
                         raise

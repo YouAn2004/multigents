@@ -73,9 +73,11 @@ export function Sidebar({
     if (!found) {
       return;
     }
-    if (typeof found.repo_path === "string") {
-      setRepoPath(found.repo_path);
-    }
+    const resolvedRepoPath =
+      typeof found.repo_path === "string" && found.repo_path.trim()
+        ? found.repo_path
+        : `benchmark:${found.case_id ?? value}`;
+    setRepoPath(resolvedRepoPath);
     if (typeof found.bug_report === "string") {
       setBugReport(found.bug_report);
     }

@@ -323,7 +323,7 @@ describe("MultiGents Dashboard", () => {
     const runDetail = {
       run_id: "run-live-1",
       thread_id: "run-live-1",
-      status: "AWAITING_APPROVAL",
+      status: "RUNNING",
       config: {
         repo_path: "/repos/demo",
         bug_report: "Division by zero crash",
@@ -587,6 +587,466 @@ describe("MultiGents Dashboard", () => {
       expect(screen.getByRole("checkbox", { name: /create local branch/i })).not.toBeChecked();
       expect(screen.getByLabelText(/operator feedback/i)).toHaveValue("");
     });
+
+    vi.unstubAllGlobals();
+  });
+
+  it("renders lowercase backend events and node_exit completed styling in PipelineTimeline", () => {
+    const events: TraceEvent[] = [
+      {
+        node: "prepare_workspace",
+        event_type: "node_exit",
+        message: "Workspace staged",
+        timestamp: "2026-12-06T12:00:01Z",
+        latency_ms: 40,
+        tokens_delta: 0,
+      },
+      {
+        node: "triage_agent",
+        event_type: "node_exit",
+        message: "Triage completed",
+        timestamp: "2026-12-06T12:00:02Z",
+        latency_ms: 120,
+        tokens_delta: 150,
+      },
+      {
+        node: "planner_agent",
+        event_type: "schema_retry",
+        message: "Retrying malformed FixPlan JSON",
+        timestamp: "2026-12-06T12:00:03Z",
+        latency_ms: 90,
+        tokens_delta: 100,
+      },
+      {
+        node: "patch_and_verify",
+        event_type: "patch_rejected",
+        message: "Patch guard rejected out-of-scope edit",
+        timestamp: "2026-12-06T12:00:04Z",
+        latency_ms: 20,
+        tokens_delta: 0,
+      },
+      {
+        node: "patch_and_verify",
+        event_type: "verification_failed",
+        message: "Pytest failed on test_add",
+        timestamp: "2026-12-06T12:00:05Z",
+        latency_ms: 85,
+        tokens_delta: 0,
+      },
+      {
+        node: "coder_agent",
+        event_type: "infra_retry",
+        message: "Retrying Ollama request",
+        timestamp: "2026-12-06T12:00:06Z",
+        latency_ms: 30,
+        tokens_delta: 0,
+      },
+      {
+        node: "patch_and_verify",
+        event_type: "sandbox_timeout",
+        message: "Sandbox timed out",
+        timestamp: "2026-12-06T12:00:07Z",
+        latency_ms: 30000,
+        tokens_delta: 0,
+      },
+      {
+        node: "triage_agent",
+        event_type: "unreproducible",
+        message: "Bug did not reproduce",
+        timestamp: "2026-12-06T12:00:08Z",
+        latency_ms: 50,
+        tokens_delta: 0,
+      },
+      {
+        node: "coder_agent",
+        event_type: "node_error",
+        message: "Unhandled node failure",
+        timestamp: "2026-12-06T12:00:09Z",
+        latency_ms: 15,
+        tokens_delta: 0,
+      },
+      {
+        node: "recovery_router",
+        event_type: "pause_infra",
+        message: "Paused on infra failure",
+        timestamp: "2026-12-06T12:00:10Z",
+        latency_ms: 10,
+        tokens_delta: 0,
+      },
+      {
+        node: "recovery_router",
+        event_type: "escalate",
+        message: "Escalated to human",
+        timestamp: "2026-12-06T12:00:11Z",
+        latency_ms: 10,
+        tokens_delta: 0,
+      },
+      {
+        node: "recovery_router",
+        event_type: "retry_coder",
+        message: "Retrying coder",
+        timestamp: "2026-12-06T12:00:12Z",
+        latency_ms: 10,
+        tokens_delta: 0,
+      },
+    ];
+
+    const { rerender } = render(<PipelineTimeline status="RUNNING" events={events} />);
+
+    const schemaBadge = screen.getByText("schema_retry");
+    expect(schemaBadge).toHaveClass("bg-amber-500/20", "text-amber-200");
+    expect(schemaBadge).not.toHaveClass("bg-sky-500/10");
+
+    const patchRejectedBadge = screen.getByText("patch_rejected");
+    expect(patchRejectedBadge).toHaveClass("bg-orange-500/20", "text-orange-200");
+    expect(patchRejectedBadge).not.toHaveClass("bg-sky-500/10");
+
+    const verFailedBadge = screen.getByText("verification_failed");
+    expect(verFailedBadge).toHaveClass("bg-rose-500/20", "text-rose-200");
+    expect(verFailedBadge).not.toHaveClass("bg-sky-500/10");
+
+    expect(screen.getByText("infra_retry")).toHaveClass("bg-purple-500/20", "text-purple-200");
+    expect(screen.getByText("sandbox_timeout")).toHaveClass("bg-red-500/20", "text-red-200");
+    expect(screen.getByText("unreproducible")).toHaveClass("bg-zinc-500/20", "text-zinc-200");
+    expect(screen.getByText("node_error")).toHaveClass("bg-rose-500/20", "text-rose-200");
+    expect(screen.getByText("pause_infra")).toHaveClass("bg-purple-500/20", "text-purple-200");
+    expect(screen.getByText("escalate")).toHaveClass("bg-orange-500/20", "text-orange-200");
+    expect(screen.getByText("retry_coder")).toHaveClass("bg-amber-500/20", "text-amber-200");
+
+    const nodeExitBadges = screen.getAllByText("node_exit");
+    expect(nodeExitBadges).toHaveLength(2);
+    for (const badge of nodeExitBadges) {
+      expect(badge).toHaveClass("bg-emerald-500/15", "text-emerald-300");
+      expect(badge).not.toHaveClass("bg-sky-500/10");
+    }
+
+    // When the latest event is a terminal node_exit for Triage while RUNNING, Triage is completed.
+    rerender(<PipelineTimeline status="RUNNING" events={events.slice(0, 2)} />);
+    const triageCard = screen.getByText("Triage").closest("[data-stage-state]");
+    expect(triageCard).toHaveAttribute("data-stage-state", "completed");
+  });
+
+  it("populates repoPath and bugReport when selecting a benchmark in Sidebar", async () => {
+    const user = userEvent.setup();
+    const onCreateRun = vi.fn().mockResolvedValue(undefined);
+    const benchmarks: BenchmarkCase[] = [
+      {
+        case_id: "case_01",
+        title: "Pagination slice off-by-one",
+        bug_report: "paginate(items, page=1, page_size=3) skips page 1",
+      },
+    ];
+
+    render(
+      <Sidebar
+        health={null}
+        benchmarks={benchmarks}
+        runs={[]}
+        selectedRunId={null}
+        onSelectRun={vi.fn()}
+        onCreateRun={onCreateRun}
+        isSubmitting={false}
+      />
+    );
+
+    const launchBtn = screen.getByRole("button", { name: /launch run/i });
+    expect(launchBtn).toBeDisabled();
+
+    await user.selectOptions(screen.getByLabelText(/benchmark case/i), "case_01");
+
+    expect(screen.getByLabelText(/repository path/i)).toHaveValue("benchmark:case_01");
+    expect(screen.getByLabelText(/bug report/i)).toHaveValue(
+      "paginate(items, page=1, page_size=3) skips page 1"
+    );
+    expect(launchBtn).toBeEnabled();
+
+    await user.click(launchBtn);
+    await waitFor(() => {
+      expect(onCreateRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          repo_path: "benchmark:case_01",
+          bug_report: "paginate(items, page=1, page_size=3) skips page 1",
+        })
+      );
+    });
+  });
+
+  it("skips EventSource for non-live runs, closes on stream_end, and avoids redundant getRunDetail calls", async () => {
+    const nonLiveRun = {
+      run_id: "run-paused-1",
+      thread_id: "run-paused-1",
+      status: "AWAITING_APPROVAL" as const,
+      config: {
+        repo_path: "/repos/paused",
+        bug_report: "Paused run",
+        test_command: "pytest -q",
+        allow_test_edits: false,
+        sandbox_image: "multigents-sandbox:latest",
+        budget: {
+          max_repair_attempts: 3,
+          max_schema_retries: 2,
+          max_infra_retries: 3,
+          max_revision_rounds: 3,
+          max_total_tokens: 40000,
+          sandbox_timeout_sec: 30,
+        },
+      },
+      model: "qwen2.5-coder:7b",
+      created_at: "2026-12-06T12:00:00Z",
+      updated_at: "2026-12-06T12:00:10Z",
+      plan: {
+        root_cause: "Paused diagnosis",
+        allowed_files: ["app.py"],
+        strategy: "Fix",
+        risk_level: "low" as const,
+      },
+      current_diff: sampleDiff,
+      verification_result: sampleVerification,
+      repair_attempt: 1,
+      revision_round: 0,
+      tokens_used: 100,
+      attempt_history: [],
+      duration_ms: 500,
+      events: [],
+    };
+
+    const liveRun = {
+      ...nonLiveRun,
+      run_id: "run-active-2",
+      thread_id: "run-active-2",
+      status: "RUNNING" as const,
+      plan: {
+        root_cause: "Active diagnosis",
+        allowed_files: ["app.py"],
+        strategy: "Fix",
+        risk_level: "low" as const,
+      },
+    };
+
+    const detailCalls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/health")) {
+        return new Response(
+          JSON.stringify({
+            postgres: { ok: true, detail: "ok" },
+            docker: { ok: true, detail: "ok" },
+            ollama: { ok: true, detail: "ok" },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/benchmarks")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes("/api/runs?")) {
+        return new Response(JSON.stringify([nonLiveRun, liveRun]), { status: 200 });
+      }
+      if (url.endsWith("/api/runs/run-paused-1")) {
+        detailCalls.push("run-paused-1");
+        return new Response(JSON.stringify(nonLiveRun), { status: 200 });
+      }
+      if (url.endsWith("/api/runs/run-active-2")) {
+        detailCalls.push("run-active-2");
+        return new Response(JSON.stringify(liveRun), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const createdSources: Array<{
+      url: string;
+      onmessage: ((ev: MessageEvent) => void) | null;
+      listeners: Record<string, Array<(ev: Event) => void>>;
+      close: ReturnType<typeof vi.fn>;
+    }> = [];
+
+    class TrackingEventSource {
+      url: string;
+      onmessage: ((ev: MessageEvent) => void) | null = null;
+      onerror: ((ev: Event) => void) | null = null;
+      listeners: Record<string, Array<(ev: Event) => void>> = {};
+      close = vi.fn();
+      constructor(url: string) {
+        this.url = url;
+        createdSources.push(this);
+      }
+      addEventListener(type: string, listener: (ev: Event) => void) {
+        this.listeners[type] = this.listeners[type] ?? [];
+        this.listeners[type].push(listener);
+      }
+    }
+    vi.stubGlobal("EventSource", TrackingEventSource);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(await screen.findByText(/Paused diagnosis/)).toBeInTheDocument();
+    expect(createdSources).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: /run-active-2/i }));
+    expect(await screen.findByText(/Active diagnosis/)).toBeInTheDocument();
+    expect(createdSources).toHaveLength(1);
+    expect(createdSources[0].url).toContain("/api/runs/run-active-2/stream");
+
+    const callsBeforeBurst = detailCalls.filter((id) => id === "run-active-2").length;
+
+    act(() => {
+      for (const evType of ["schema_retry", "infra_retry", "retry_coder"]) {
+        createdSources[0].onmessage?.({
+          data: JSON.stringify({
+            node: "coder_agent",
+            event_type: evType,
+            message: `Event ${evType}`,
+            timestamp: "2026-12-06T12:00:05Z",
+            latency_ms: 10,
+            tokens_delta: 0,
+          }),
+        } as MessageEvent);
+      }
+    });
+
+    expect(screen.getByText("Event schema_retry")).toBeInTheDocument();
+    expect(detailCalls.filter((id) => id === "run-active-2").length).toBe(callsBeforeBurst);
+
+    // A burst of 3 replayed node_exit events must be coalesced instead of issuing 3 requests.
+    act(() => {
+      for (const node of ["prepare_workspace", "triage_agent", "planner_agent"]) {
+        createdSources[0].onmessage?.({
+          data: JSON.stringify({
+            node,
+            event_type: "node_exit",
+            message: `Finished ${node}`,
+            timestamp: "2026-12-06T12:00:06Z",
+            latency_ms: 20,
+            tokens_delta: 50,
+          }),
+        } as MessageEvent);
+      }
+    });
+
+    await waitFor(() => {
+      expect(detailCalls.filter((id) => id === "run-active-2").length).toBe(callsBeforeBurst + 1);
+    });
+
+    const callsAfterTransitionBurst = detailCalls.filter((id) => id === "run-active-2").length;
+
+    act(() => {
+      for (const cb of createdSources[0].listeners.stream_end ?? []) {
+        cb(new Event("stream_end"));
+      }
+    });
+
+    expect(createdSources[0].close).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(detailCalls.filter((id) => id === "run-active-2").length).toBe(
+        callsAfterTransitionBurst + 1
+      );
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it("ignores stale getRunDetail responses when switching runs rapidly", async () => {
+    const makeRun = (runId: string, rootCause: string) => ({
+      run_id: runId,
+      thread_id: runId,
+      status: "AWAITING_APPROVAL" as const,
+      config: {
+        repo_path: `/repos/${runId}`,
+        bug_report: `Bug in ${runId}`,
+        test_command: "pytest -q",
+        allow_test_edits: false,
+        sandbox_image: "multigents-sandbox:latest",
+        budget: {
+          max_repair_attempts: 3,
+          max_schema_retries: 2,
+          max_infra_retries: 3,
+          max_revision_rounds: 3,
+          max_total_tokens: 40000,
+          sandbox_timeout_sec: 30,
+        },
+      },
+      model: "qwen2.5-coder:7b",
+      created_at: "2026-12-06T12:00:00Z",
+      updated_at: "2026-12-06T12:00:05Z",
+      plan: {
+        root_cause: rootCause,
+        allowed_files: ["app.py"],
+        strategy: "Fix",
+        risk_level: "low" as const,
+      },
+      current_diff: sampleDiff,
+      verification_result: sampleVerification,
+      repair_attempt: 1,
+      revision_round: 0,
+      tokens_used: 100,
+      attempt_history: [],
+      duration_ms: 500,
+      events: [],
+    });
+
+    const slowRun = makeRun("run-slow", "Stale diagnosis from slow run");
+    const fastRun = makeRun("run-fast", "Fresh diagnosis from fast run");
+
+    let resolveSlow!: (res: Response) => void;
+    const slowPromise = new Promise<Response>((resolve) => {
+      resolveSlow = resolve;
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/health")) {
+          return new Response(
+            JSON.stringify({
+              postgres: { ok: true, detail: "ok" },
+              docker: { ok: true, detail: "ok" },
+              ollama: { ok: true, detail: "ok" },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.endsWith("/api/benchmarks")) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (url.includes("/api/runs?")) {
+          return new Response(JSON.stringify([slowRun, fastRun]), { status: 200 });
+        }
+        if (url.endsWith("/api/runs/run-slow")) {
+          return slowPromise;
+        }
+        if (url.endsWith("/api/runs/run-fast")) {
+          return new Response(JSON.stringify(fastRun), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      })
+    );
+
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        onmessage = null;
+        onerror = null;
+        close = vi.fn();
+      }
+    );
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    const fastButton = await screen.findByRole("button", { name: /run-fast/i });
+    await user.click(fastButton);
+    expect(await screen.findByText(/Fresh diagnosis from fast run/)).toBeInTheDocument();
+
+    await act(async () => {
+      resolveSlow(new Response(JSON.stringify(slowRun), { status: 200 }));
+      await slowPromise;
+    });
+
+    expect(screen.getByText(/Fresh diagnosis from fast run/)).toBeInTheDocument();
+    expect(screen.queryByText(/Stale diagnosis from slow run/)).not.toBeInTheDocument();
 
     vi.unstubAllGlobals();
   });

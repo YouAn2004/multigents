@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -111,6 +113,22 @@ def test_settings_defaults():
     assert s.sandbox_image == "multigents-sandbox:latest"
     assert s.worker_concurrency == 1
     assert isinstance(get_settings(), Settings)
+
+
+def test_settings_resolves_repo_root_data_dir_and_env_from_backend_cwd(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo_root = Path(__file__).resolve().parents[2]
+    monkeypatch.chdir(repo_root / "backend")
+
+    s = Settings(_env_file=None)
+    assert s.data_dir == repo_root / "data"
+    assert s.runs_dir == repo_root / "data" / "runs"
+
+    env_files = Settings.model_config.get("env_file")
+    assert isinstance(env_files, tuple)
+    assert (repo_root / ".env") in env_files
+    assert ".env" in env_files
 
 
 def test_core_models_and_pipeline_state_fields():
