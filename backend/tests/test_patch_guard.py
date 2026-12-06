@@ -373,3 +373,96 @@ def test_sequential_edits_to_same_file_and_dirty_workspace_baseline(
         "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n"
     )
 
+
+def test_rejects_committed_symlink_to_git_or_tests(
+    make_sample_git_repo: Path, tmp_path: Path
+) -> None:
+    repo = make_sample_git_repo
+
+    # Commit two 120000 symlinks directly into the git index so the test is independent
+    # of Windows SeCreateSymbolicLinkPrivilege while exercising real git tree mode 120000.
+    for link_name, target in (
+        ("link_to_git", ".git/config"),
+        ("link_to_test", "tests/test_app.py"),
+    ):
+        oid_proc = subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"],
+            cwd=repo,
+            input=target,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        oid = oid_proc.stdout.strip()
+        _run_git(repo, "update-index", "--add", "--cacheinfo", f"120000,{oid},{link_name}")
+
+    _run_git(repo, "commit", "-m", "commit internal symlinks")
+    info = prepare_workspace(repo_path=repo, run_dir=tmp_path / "run_symlink")
+
+    git_config_before = (info.workspace_path / ".git" / "config").read_bytes()
+    test_app_before = (info.workspace_path / "tests" / "test_app.py").read_bytes()
+
+    for link_name, search_text in (
+        ("link_to_git", ".git/config"),
+        ("link_to_test", "tests/test_app.py"),
+    ):
+        proposal = _make_proposal(
+            file_path=link_name,
+            search_block=search_text,
+            replace_block="tampered",
+        )
+        with pytest.raises(PatchGuardError) as exc_info:
+            validate_and_apply_patch(
+                workspace_path=info.workspace_path,
+                base_commit=info.base_commit,
+                proposal=proposal,
+                allowed_files=[link_name],
+                allow_test_edits=False,
+                attempted_patch_hashes=[],
+            )
+        assert exc_info.value.error_type == ErrorType.PATCH_GUARD_REJECTED
+        assert exc_info.value.reason_code == "UNSAFE_PATH"
+
+    assert (info.workspace_path / ".git" / "config").read_bytes() == git_config_before
+    assert (info.workspace_path / "tests" / "test_app.py").read_bytes() == test_app_before
+
+
+def test_dirty_crlf_on_disk_does_not_flip_lf_base_commit_to_crlf(tmp_path: Path) -> None:
+    repo = tmp_path / "lf_repo"
+    repo.mkdir(parents=True, exist_ok=True)
+    _run_git(repo, "init", "-b", "main")
+    _run_git(repo, "config", "user.name", "Test User")
+    _run_git(repo, "config", "user.email", "test@example.com")
+    _run_git(repo, "config", "core.autocrlf", "false")
+
+    (repo / "app.py").write_bytes(b"def add(a, b):\n    return a - b\n")
+    _run_git(repo, "add", "app.py")
+    _run_git(repo, "commit", "-m", "commit lf file")
+
+    info = prepare_workspace(repo_path=repo, run_dir=tmp_path / "run_dirty_crlf")
+    _run_git(info.workspace_path, "config", "core.autocrlf", "false")
+
+    # Simulate dirty CRLF bytes left on disk from an earlier failed attempt.
+    (info.workspace_path / "app.py").write_bytes(b"def add(a, b):\r\n    return a - b\r\n")
+
+    proposal = _make_proposal(
+        file_path="app.py",
+        search_block="    return a - b",
+        replace_block="    return a + b",
+    )
+    result = validate_and_apply_patch(
+        workspace_path=info.workspace_path,
+        base_commit=info.base_commit,
+        proposal=proposal,
+        allowed_files=["app.py"],
+        allow_test_edits=False,
+        attempted_patch_hashes=[],
+    )
+
+    assert result.edited_files == ["app.py"]
+    updated_bytes = (info.workspace_path / "app.py").read_bytes()
+    assert updated_bytes == b"def add(a, b):\n    return a + b\n"
+    assert b"\r\n" not in updated_bytes
+
+

@@ -80,6 +80,8 @@ def _normalise_relative_posix_path(raw_path: str, workspace_path: Path) -> str:
         )
 
     norm_path = "/".join(parts)
+    _assert_no_symlink_components(workspace_path, norm_path)
+
     workspace_root = Path(workspace_path).resolve()
     candidate = (workspace_root / norm_path).resolve()
     if candidate == workspace_root or not candidate.is_relative_to(workspace_root):
@@ -90,6 +92,19 @@ def _normalise_relative_posix_path(raw_path: str, workspace_path: Path) -> str:
         )
 
     return norm_path
+
+
+def _assert_no_symlink_components(workspace_path: Path, norm_path: str) -> None:
+    """Reject paths where any component on disk is a symbolic link."""
+    current = Path(workspace_path)
+    for part in norm_path.split("/"):
+        current = current / part
+        if current.is_symlink():
+            raise PatchGuardError(
+                ErrorType.PATCH_GUARD_REJECTED,
+                "UNSAFE_PATH",
+                f"Symlink path component is forbidden: {norm_path!r}",
+            )
 
 
 def _normalise_allowed_files(allowed_files: list[str], workspace_path: Path) -> set[str]:
@@ -116,14 +131,90 @@ def _normalise_newlines(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _assert_git_regular_file(workspace_path: Path, base_commit: str, norm_path: str) -> None:
+    """Ensure norm_path is a regular file (100644 or 100755) at base_commit."""
+    proc = subprocess.run(
+        ["git", "ls-tree", base_commit, "--", norm_path],
+        cwd=workspace_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise PatchGuardError(
+            ErrorType.PATCH_GUARD_REJECTED,
+            "PATCH_NOT_FOUND",
+            f"Unable to inspect target at base commit: {norm_path}",
+        )
+
+    ls_out = proc.stdout.strip()
+    if not ls_out:
+        # Check ancestor prefixes in case an intermediate directory is a committed symlink.
+        parts = norm_path.split("/")
+        for idx in range(1, len(parts)):
+            prefix = "/".join(parts[:idx])
+            anc_proc = subprocess.run(
+                ["git", "ls-tree", base_commit, "--", prefix],
+                cwd=workspace_path,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            anc_out = anc_proc.stdout.strip()
+            if anc_out:
+                anc_mode = anc_out.splitlines()[0].split()[0]
+                if anc_mode != "040000":
+                    raise PatchGuardError(
+                        ErrorType.PATCH_GUARD_REJECTED,
+                        "UNSAFE_PATH",
+                        f"Non-directory path component at base commit ({anc_mode}): {prefix}",
+                    )
+        raise PatchGuardError(
+            ErrorType.PATCH_GUARD_REJECTED,
+            "PATCH_NOT_FOUND",
+            f"Target file does not exist at base commit: {norm_path}",
+        )
+
+    mode = ls_out.splitlines()[0].split()[0]
+    if mode not in ("100644", "100755"):
+        raise PatchGuardError(
+            ErrorType.PATCH_GUARD_REJECTED,
+            "UNSAFE_PATH",
+            f"Target path is not a regular file at base commit (mode {mode}): {norm_path}",
+        )
+
+
+def _has_crlf_git_attr(workspace_path: Path, norm_path: str) -> bool:
+    """Return True if gitattributes explicitly configures eol=crlf for norm_path."""
+    proc = subprocess.run(
+        ["git", "check-attr", "-z", "eol", "--", norm_path],
+        cwd=workspace_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if proc.returncode != 0:
+        return False
+    fields = proc.stdout.split("\0")
+    return len(fields) >= 3 and fields[2] == "crlf"
+
+
 def _read_base_file(
     workspace_path: Path,
     base_commit: str,
     norm_path: str,
 ) -> tuple[str, str]:
     """Read target file at base_commit without modifying disk; return (lf_text, line_ending)."""
+    _assert_git_regular_file(workspace_path, base_commit, norm_path)
+
     proc = subprocess.run(
-        ["git", "cat-file", "blob", f"{base_commit}:{norm_path}"],
+        ["git", "cat-file", "-p", f"{base_commit}:{norm_path}"],
         cwd=workspace_path,
         capture_output=True,
         check=False,
@@ -136,10 +227,7 @@ def _read_base_file(
         )
 
     blob_bytes = proc.stdout
-    target_on_disk = workspace_path / norm_path
-    has_crlf = b"\r\n" in blob_bytes or (
-        target_on_disk.is_file() and b"\r\n" in target_on_disk.read_bytes()
-    )
+    has_crlf = b"\r\n" in blob_bytes or _has_crlf_git_attr(workspace_path, norm_path)
     line_ending = "\r\n" if has_crlf else "\n"
 
     try:
@@ -261,6 +349,7 @@ def validate_and_apply_patch(
 
     edited_files = sorted(working_texts.keys())
     for norm_path in edited_files:
+        _assert_no_symlink_components(workspace_path, norm_path)
         output_text = working_texts[norm_path]
         if line_endings[norm_path] == "\r\n":
             output_text = output_text.replace("\n", "\r\n")
