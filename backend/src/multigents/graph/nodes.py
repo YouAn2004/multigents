@@ -547,11 +547,11 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
     async def planner_agent(state: PipelineState) -> dict[str, Any]:
         config = state["config"]
         triage = state.get("triage_report")
-        workspace_root = Path(state["workspace_path"])
+        workspace_raw = state.get("workspace_path")
         events = list(state.get("events") or [])
 
-        if triage is None:
-            msg = "Missing TriageReport for planner_agent."
+        if not workspace_raw or triage is None:
+            msg = "Missing workspace_path or TriageReport for planner_agent."
             _emit(events, deps.event_sink, "planner_agent", "node_error", msg)
             return {
                 "failed_node": "planner_agent",
@@ -563,6 +563,8 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
                 ),
                 "events": events,
             }
+
+        workspace_root = Path(workspace_raw)
 
         snippets: dict[str, str] = {}
         for rel_path in triage.implicated_files[:8]:
@@ -607,11 +609,11 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
 
     async def coder_agent(state: PipelineState) -> dict[str, Any]:
         plan = state.get("plan")
-        workspace_root = Path(state["workspace_path"])
+        workspace_raw = state.get("workspace_path")
         events = list(state.get("events") or [])
 
-        if plan is None:
-            msg = "Missing FixPlan for coder_agent."
+        if not workspace_raw or plan is None:
+            msg = "Missing workspace_path or FixPlan for coder_agent."
             _emit(events, deps.event_sink, "coder_agent", "node_error", msg)
             return {
                 "failed_node": "coder_agent",
@@ -623,6 +625,8 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
                 ),
                 "events": events,
             }
+
+        workspace_root = Path(workspace_raw)
 
         allowed_contents: dict[str, str] = {}
         for rel_path in plan.allowed_files:
@@ -669,8 +673,8 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
     def patch_and_verify(state: PipelineState) -> dict[str, Any]:
         node_start = time.monotonic()
         config = state["config"]
-        workspace_path = Path(state["workspace_path"])
-        base_commit = state["base_commit"]
+        workspace_raw = state.get("workspace_path")
+        base_commit = state.get("base_commit")
         plan = state.get("plan")
         current_patch = state.get("current_patch")
         repair_attempt = state.get("repair_attempt", 0)
@@ -678,9 +682,9 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
         attempt_history = list(state.get("attempt_history") or [])
         events = list(state.get("events") or [])
 
-        if plan is None or current_patch is None:
-            _safe_reset_workspace(str(workspace_path), base_commit)
-            msg = "Missing FixPlan or PatchProposal in patch_and_verify."
+        if not workspace_raw or not base_commit or plan is None or current_patch is None:
+            _safe_reset_workspace(workspace_raw, base_commit)
+            msg = "Missing workspace, base_commit, FixPlan or PatchProposal in patch_and_verify."
             _emit(events, deps.event_sink, "patch_and_verify", "node_error", msg)
             return {
                 "failed_node": "patch_and_verify",
@@ -692,6 +696,8 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
                 ),
                 "events": events,
             }
+
+        workspace_path = Path(workspace_raw)
 
         try:
             validated = validate_and_apply_patch(

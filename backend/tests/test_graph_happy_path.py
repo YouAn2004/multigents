@@ -15,6 +15,7 @@ from multigents.graph import (
 )
 from multigents.llm import LLMResponse
 from multigents.schemas import (
+    ErrorType,
     FixPlan,
     HumanAction,
     HumanActionType,
@@ -523,3 +524,46 @@ def test_validate_human_action_status_gates_and_revision_cap() -> None:
             revision_round=3,
             max_revision_rounds=3,
         )
+
+
+async def test_revise_after_prepare_workspace_failure_escalates_cleanly(
+    tmp_path: Path,
+    fake_llm_happy,
+    fake_sandbox_fix_passes,
+) -> None:
+    """Verify REVISE after prepare_workspace failure returns WORKSPACE_ERROR instead of KeyError."""
+    missing_repo = tmp_path / "does_not_exist"
+    runs_root = tmp_path / "runs"
+    events: list[TraceEvent] = []
+
+    deps = GraphDeps(
+        llm=fake_llm_happy,
+        sandbox=fake_sandbox_fix_passes,
+        runs_root=runs_root,
+        event_sink=events.append,
+    )
+    graph = build_graph(deps, InMemorySaver())
+    run_id = "run-missing-workspace-revise"
+    thread_cfg = {"configurable": {"thread_id": f"thread-{run_id}"}}
+
+    paused = await graph.ainvoke(_initial_state(run_id, missing_repo), config=thread_cfg)
+    assert "__interrupt__" in paused
+    assert paused["status"] == RunStatus.ESCALATED_HUMAN
+    assert paused["failed_node"] == "prepare_workspace"
+    assert paused["last_error"] is not None
+    assert paused["last_error"].error_type == ErrorType.WORKSPACE_ERROR
+
+    resumed = await graph.ainvoke(
+        Command(resume=HumanAction(action=HumanActionType.REVISE, feedback="try coder anyway")),
+        config=thread_cfg,
+    )
+    assert "__interrupt__" in resumed
+    assert resumed["status"] == RunStatus.ESCALATED_HUMAN
+    assert resumed["failed_node"] == "coder_agent"
+    assert resumed["last_error"] is not None
+    assert resumed["last_error"].error_type == ErrorType.WORKSPACE_ERROR
+    assert any(
+        ev.node == "coder_agent" and ev.event_type == "node_error" for ev in events
+    )
+    assert fake_llm_happy.calls == []
+
