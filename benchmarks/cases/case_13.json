@@ -1,0 +1,15 @@
+{
+  "case_id": "case_13",
+  "category": "stateful_data_structures",
+  "title": "LRU cache eviction order on get",
+  "bug_report": "LRUCache.get() does not mark accessed keys as recently used, causing hot keys to be evicted on subsequent puts.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/lru_cache.py": "from collections import OrderedDict\n\n\nclass LRUCache:\n    \"\"\"Fixed-capacity Least Recently Used key-value cache.\"\"\"\n\n    def __init__(self, capacity: int) -> None:\n        if capacity < 1:\n            raise ValueError(\"capacity must be at least 1\")\n        self.capacity = capacity\n        self._items: OrderedDict[str, object] = OrderedDict()\n\n    def get(self, key: str) -> object | None:\n        if key not in self._items:\n            return None\n        return self._items[key]\n\n    def put(self, key: str, value: object) -> None:\n        if key in self._items:\n            self._items.move_to_end(key)\n        self._items[key] = value\n        if len(self._items) > self.capacity:\n            self._items.popitem(last=False)\n",
+    "tests/test_lru_cache.py": "from src.lru_cache import LRUCache\n\n\ndef test_lru_get_refreshes_recency():\n    cache = LRUCache(capacity=2)\n    cache.put(\"a\", 1)\n    cache.put(\"b\", 2)\n    assert cache.get(\"a\") == 1\n    cache.put(\"c\", 3)\n    assert cache.get(\"a\") == 1\n    assert cache.get(\"b\") is None\n    assert cache.get(\"c\") == 3\n"
+  },
+  "reference_patch": {
+    "src/lru_cache.py": "from collections import OrderedDict\n\n\nclass LRUCache:\n    \"\"\"Fixed-capacity Least Recently Used key-value cache.\"\"\"\n\n    def __init__(self, capacity: int) -> None:\n        if capacity < 1:\n            raise ValueError(\"capacity must be at least 1\")\n        self.capacity = capacity\n        self._items: OrderedDict[str, object] = OrderedDict()\n\n    def get(self, key: str) -> object | None:\n        if key not in self._items:\n            return None\n        self._items.move_to_end(key)\n        return self._items[key]\n\n    def put(self, key: str, value: object) -> None:\n        if key in self._items:\n            self._items.move_to_end(key)\n        self._items[key] = value\n        if len(self._items) > self.capacity:\n            self._items.popitem(last=False)\n"
+  }
+}

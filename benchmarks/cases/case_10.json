@@ -1,0 +1,15 @@
+{
+  "case_id": "case_10",
+  "category": "parsing_validation",
+  "title": "Semantic version comparator",
+  "bug_report": "compare_semver('1.10.0', '1.2.0') returns -1 because versions are compared as strings rather than integer tuples.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/semver.py": "def compare_semver(left: str, right: str) -> int:\n    \"\"\"Compare two MAJOR.MINOR.PATCH strings, returning -1, 0 or 1.\"\"\"\n    if left < right:\n        return -1\n    if left > right:\n        return 1\n    return 0\n",
+    "tests/test_semver.py": "import pytest\n\nfrom src.semver import compare_semver\n\n\ndef test_compare_semver_numeric_ordering():\n    assert compare_semver(\"1.10.0\", \"1.2.0\") == 1\n    assert compare_semver(\"1.2.0\", \"1.10.0\") == -1\n    assert compare_semver(\"2.0.0\", \"2.0.0\") == 0\n\n\ndef test_compare_semver_invalid_format():\n    with pytest.raises(ValueError):\n        compare_semver(\"1.2\", \"1.2.0\")\n"
+  },
+  "reference_patch": {
+    "src/semver.py": "def _parse_version(version: str) -> tuple[int, int, int]:\n    parts = version.strip().split(\".\")\n    if len(parts) != 3:\n        raise ValueError(f\"Invalid semantic version: {version!r}\")\n    return int(parts[0]), int(parts[1]), int(parts[2])\n\n\ndef compare_semver(left: str, right: str) -> int:\n    \"\"\"Compare two MAJOR.MINOR.PATCH strings, returning -1, 0 or 1.\"\"\"\n    left_tuple = _parse_version(left)\n    right_tuple = _parse_version(right)\n    if left_tuple < right_tuple:\n        return -1\n    if left_tuple > right_tuple:\n        return 1\n    return 0\n"
+  }
+}

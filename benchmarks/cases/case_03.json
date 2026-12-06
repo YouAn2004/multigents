@@ -1,0 +1,15 @@
+{
+  "case_id": "case_03",
+  "category": "boundary_off_by_one",
+  "title": "Sliding window average boundary",
+  "bug_report": "moving_average([2.0, 4.0, 6.0, 8.0], window=2) omits the final window [6.0, 8.0].",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/window.py": "def moving_average(values: list[float], window: int) -> list[float]:\n    \"\"\"Compute simple moving averages over contiguous windows of fixed size.\"\"\"\n    if window < 1:\n        raise ValueError(\"window must be at least 1\")\n    if window > len(values):\n        return []\n    averages: list[float] = []\n    for idx in range(len(values) - window):\n        chunk = values[idx : idx + window]\n        averages.append(sum(chunk) / window)\n    return averages\n",
+    "tests/test_window.py": "from src.window import moving_average\n\n\ndef test_moving_average_includes_final_window():\n    assert moving_average([2.0, 4.0, 6.0, 8.0], window=2) == [3.0, 5.0, 7.0]\n    assert moving_average([5.0, 15.0], window=2) == [10.0]\n    assert moving_average([1.0], window=3) == []\n"
+  },
+  "reference_patch": {
+    "src/window.py": "def moving_average(values: list[float], window: int) -> list[float]:\n    \"\"\"Compute simple moving averages over contiguous windows of fixed size.\"\"\"\n    if window < 1:\n        raise ValueError(\"window must be at least 1\")\n    if window > len(values):\n        return []\n    averages: list[float] = []\n    for idx in range(len(values) - window + 1):\n        chunk = values[idx : idx + window]\n        averages.append(sum(chunk) / window)\n    return averages\n"
+  }
+}

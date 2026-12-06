@@ -1,0 +1,15 @@
+{
+  "case_id": "case_02",
+  "category": "boundary_off_by_one",
+  "title": "Binary search upper bound exclusion",
+  "bug_report": "binary_search([10, 20, 30], 30) returns -1 because the loop stops when low equals high.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/search.py": "def binary_search(nums: list[int], target: int) -> int:\n    \"\"\"Return the index of target in sorted nums, or -1 if absent.\"\"\"\n    low = 0\n    high = len(nums) - 1\n    while low < high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        if nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n",
+    "tests/test_search.py": "from src.search import binary_search\n\n\ndef test_binary_search_bounds():\n    nums = [10, 20, 30, 40]\n    assert binary_search(nums, 10) == 0\n    assert binary_search(nums, 40) == 3\n    assert binary_search([42], 42) == 0\n    assert binary_search(nums, 25) == -1\n"
+  },
+  "reference_patch": {
+    "src/search.py": "def binary_search(nums: list[int], target: int) -> int:\n    \"\"\"Return the index of target in sorted nums, or -1 if absent.\"\"\"\n    low = 0\n    high = len(nums) - 1\n    while low <= high:\n        mid = (low + high) // 2\n        if nums[mid] == target:\n            return mid\n        if nums[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n"
+  }
+}

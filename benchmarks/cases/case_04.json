@@ -1,0 +1,15 @@
+{
+  "case_id": "case_04",
+  "category": "boundary_off_by_one",
+  "title": "Inclusive range merge boundary",
+  "bug_report": "merge_ranges([(1, 3), (3, 5)]) fails to merge intervals sharing an endpoint.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/intervals.py": "def merge_ranges(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:\n    \"\"\"Merge overlapping or endpoint-touching inclusive ranges.\"\"\"\n    if not ranges:\n        return []\n    ordered = sorted(ranges)\n    merged: list[tuple[int, int]] = [ordered[0]]\n    for start, end in ordered[1:]:\n        cur_start, cur_end = merged[-1]\n        if start < cur_end:\n            merged[-1] = (cur_start, max(cur_end, end))\n        else:\n            merged.append((start, end))\n    return merged\n",
+    "tests/test_intervals.py": "from src.intervals import merge_ranges\n\n\ndef test_merge_touching_and_disjoint_ranges():\n    assert merge_ranges([(1, 3), (3, 5), (7, 9)]) == [(1, 5), (7, 9)]\n    assert merge_ranges([(5, 10), (1, 6)]) == [(1, 10)]\n    assert merge_ranges([]) == []\n"
+  },
+  "reference_patch": {
+    "src/intervals.py": "def merge_ranges(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:\n    \"\"\"Merge overlapping or endpoint-touching inclusive ranges.\"\"\"\n    if not ranges:\n        return []\n    ordered = sorted(ranges)\n    merged: list[tuple[int, int]] = [ordered[0]]\n    for start, end in ordered[1:]:\n        cur_start, cur_end = merged[-1]\n        if start <= cur_end:\n            merged[-1] = (cur_start, max(cur_end, end))\n        else:\n            merged.append((start, end))\n    return merged\n"
+  }
+}

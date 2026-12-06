@@ -1,0 +1,13 @@
+{
+  "case_id": "case_20",
+  "category": "unreproducible_control",
+  "title": "Currency rounding precision control",
+  "bug_report": "User reported half-penny rounding discrepancies in round_gbp, though all rounding tests currently pass.",
+  "expected_reproducible": false,
+  "files": {
+    "src/__init__.py": "",
+    "src/currency.py": "from decimal import ROUND_HALF_UP, Decimal\n\n\ndef round_gbp(amount: str | float | Decimal) -> Decimal:\n    \"\"\"Round a GBP monetary amount to two decimal places using half-up rounding.\"\"\"\n    return Decimal(str(amount)).quantize(Decimal(\"0.01\"), rounding=ROUND_HALF_UP)\n",
+    "tests/test_currency.py": "from decimal import Decimal\n\nfrom src.currency import round_gbp\n\n\ndef test_round_gbp_half_up():\n    assert round_gbp(\"12.345\") == Decimal(\"12.35\")\n    assert round_gbp(10.005) == Decimal(\"10.01\")\n    assert round_gbp(Decimal(\"7.1\")) == Decimal(\"7.10\")\n"
+  },
+  "reference_patch": null
+}

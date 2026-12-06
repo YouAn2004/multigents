@@ -1,0 +1,15 @@
+{
+  "case_id": "case_15",
+  "category": "stateful_data_structures",
+  "title": "Rate-limiter token bucket refill clamp",
+  "bug_report": "TokenBucket.allow refills tokens above capacity after long idle periods, permitting bursts larger than capacity.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/rate_limiter.py": "class TokenBucket:\n    \"\"\"Deterministic token-bucket rate limiter.\"\"\"\n\n    def __init__(self, capacity: float, refill_per_sec: float, start_time: float = 0.0) -> None:\n        if capacity <= 0 or refill_per_sec <= 0:\n            raise ValueError(\"capacity and refill_per_sec must be positive\")\n        self.capacity = capacity\n        self.refill_per_sec = refill_per_sec\n        self.tokens = capacity\n        self.last_refill = start_time\n\n    def allow(self, now: float, cost: float = 1.0) -> bool:\n        elapsed = max(0.0, now - self.last_refill)\n        self.tokens = self.tokens + elapsed * self.refill_per_sec\n        self.last_refill = now\n        if self.tokens >= cost:\n            self.tokens -= cost\n            return True\n        return False\n",
+    "tests/test_rate_limiter.py": "from src.rate_limiter import TokenBucket\n\n\ndef test_token_bucket_clamps_refill_to_capacity():\n    bucket = TokenBucket(capacity=3.0, refill_per_sec=1.0, start_time=0.0)\n    assert bucket.allow(now=100.0, cost=3.0) is True\n    assert bucket.allow(now=100.0, cost=1.0) is False\n"
+  },
+  "reference_patch": {
+    "src/rate_limiter.py": "class TokenBucket:\n    \"\"\"Deterministic token-bucket rate limiter.\"\"\"\n\n    def __init__(self, capacity: float, refill_per_sec: float, start_time: float = 0.0) -> None:\n        if capacity <= 0 or refill_per_sec <= 0:\n            raise ValueError(\"capacity and refill_per_sec must be positive\")\n        self.capacity = capacity\n        self.refill_per_sec = refill_per_sec\n        self.tokens = capacity\n        self.last_refill = start_time\n\n    def allow(self, now: float, cost: float = 1.0) -> bool:\n        elapsed = max(0.0, now - self.last_refill)\n        self.tokens = min(self.capacity, self.tokens + elapsed * self.refill_per_sec)\n        self.last_refill = now\n        if self.tokens >= cost:\n            self.tokens -= cost\n            return True\n        return False\n"
+  }
+}

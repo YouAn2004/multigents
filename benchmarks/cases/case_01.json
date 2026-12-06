@@ -1,0 +1,15 @@
+{
+  "case_id": "case_01",
+  "category": "boundary_off_by_one",
+  "title": "Pagination slice off-by-one",
+  "bug_report": "paginate(items, page=1, page_size=3) skips the first page and returns items starting at index 3 instead of index 0.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/pagination.py": "def paginate(items: list[object], page: int, page_size: int) -> list[object]:\n    \"\"\"Return a 1-based page slice from items.\"\"\"\n    if page < 1:\n        raise ValueError(\"page must be at least 1\")\n    if page_size < 1:\n        raise ValueError(\"page_size must be at least 1\")\n    start = page * page_size\n    end = start + page_size\n    return items[start:end]\n",
+    "tests/test_pagination.py": "import pytest\n\nfrom src.pagination import paginate\n\n\ndef test_first_and_second_pages():\n    data = [1, 2, 3, 4, 5, 6, 7]\n    assert paginate(data, page=1, page_size=3) == [1, 2, 3]\n    assert paginate(data, page=2, page_size=3) == [4, 5, 6]\n    assert paginate(data, page=3, page_size=3) == [7]\n\n\ndef test_invalid_page_raises():\n    with pytest.raises(ValueError):\n        paginate([1, 2], page=0, page_size=2)\n"
+  },
+  "reference_patch": {
+    "src/pagination.py": "def paginate(items: list[object], page: int, page_size: int) -> list[object]:\n    \"\"\"Return a 1-based page slice from items.\"\"\"\n    if page < 1:\n        raise ValueError(\"page must be at least 1\")\n    if page_size < 1:\n        raise ValueError(\"page_size must be at least 1\")\n    start = (page - 1) * page_size\n    end = start + page_size\n    return items[start:end]\n"
+  }
+}

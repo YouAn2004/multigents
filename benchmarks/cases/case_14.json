@@ -1,0 +1,15 @@
+{
+  "case_id": "case_14",
+  "category": "stateful_data_structures",
+  "title": "TTL cache expiration boundary",
+  "bug_report": "TTLCache.get returns expired entries when now equals expires_at instead of treating the boundary as expired.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/ttl_cache.py": "class TTLCache:\n    \"\"\"In-memory cache with deterministic monotonic timestamp expiration.\"\"\"\n\n    def __init__(self, ttl_seconds: float) -> None:\n        if ttl_seconds <= 0:\n            raise ValueError(\"ttl_seconds must be positive\")\n        self.ttl_seconds = ttl_seconds\n        self._store: dict[str, tuple[object, float]] = {}\n\n    def set(self, key: str, value: object, now: float) -> None:\n        self._store[key] = (value, now + self.ttl_seconds)\n\n    def get(self, key: str, now: float) -> object | None:\n        entry = self._store.get(key)\n        if entry is None:\n            return None\n        value, expires_at = entry\n        if now > expires_at:\n            del self._store[key]\n            return None\n        return value\n",
+    "tests/test_ttl_cache.py": "from src.ttl_cache import TTLCache\n\n\ndef test_ttl_expiration_at_exact_boundary():\n    cache = TTLCache(ttl_seconds=10.0)\n    cache.set(\"token\", \"abc\", now=100.0)\n    assert cache.get(\"token\", now=109.9) == \"abc\"\n    assert cache.get(\"token\", now=110.0) is None\n    assert cache.get(\"token\", now=111.0) is None\n"
+  },
+  "reference_patch": {
+    "src/ttl_cache.py": "class TTLCache:\n    \"\"\"In-memory cache with deterministic monotonic timestamp expiration.\"\"\"\n\n    def __init__(self, ttl_seconds: float) -> None:\n        if ttl_seconds <= 0:\n            raise ValueError(\"ttl_seconds must be positive\")\n        self.ttl_seconds = ttl_seconds\n        self._store: dict[str, tuple[object, float]] = {}\n\n    def set(self, key: str, value: object, now: float) -> None:\n        self._store[key] = (value, now + self.ttl_seconds)\n\n    def get(self, key: str, now: float) -> object | None:\n        entry = self._store.get(key)\n        if entry is None:\n            return None\n        value, expires_at = entry\n        if now >= expires_at:\n            del self._store[key]\n            return None\n        return value\n"
+  }
+}

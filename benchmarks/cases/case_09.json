@@ -1,0 +1,15 @@
+{
+  "case_id": "case_09",
+  "category": "parsing_validation",
+  "title": "CSV quoted comma parser",
+  "bug_report": "parse_csv_line splits inside double-quoted fields containing commas instead of preserving quoted values.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/csv_parser.py": "def parse_csv_line(line: str) -> list[str]:\n    \"\"\"Parse a single CSV line into unquoted field strings.\"\"\"\n    return [part.strip() for part in line.split(\",\")]\n",
+    "tests/test_csv_parser.py": "from src.csv_parser import parse_csv_line\n\n\ndef test_parse_csv_line_with_quoted_commas():\n    assert parse_csv_line('alice,\"London, UK\",42') == [\"alice\", \"London, UK\", \"42\"]\n    assert parse_csv_line(\"a,b,c\") == [\"a\", \"b\", \"c\"]\n"
+  },
+  "reference_patch": {
+    "src/csv_parser.py": "import csv\nimport io\n\n\ndef parse_csv_line(line: str) -> list[str]:\n    \"\"\"Parse a single CSV line into unquoted field strings.\"\"\"\n    reader = csv.reader(io.StringIO(line))\n    row = next(reader, [])\n    return [field.strip() for field in row]\n"
+  }
+}

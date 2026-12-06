@@ -1,0 +1,15 @@
+{
+  "case_id": "case_11",
+  "category": "parsing_validation",
+  "title": "URL query string decoder",
+  "bug_report": "parse_query leaves percent-encoded sequences such as %20 and plus signs undecoded.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/query_decoder.py": "def parse_query(query: str) -> dict[str, str]:\n    \"\"\"Decode a URL query string into a key-value dictionary.\"\"\"\n    if not query:\n        return {}\n    cleaned = query.lstrip(\"?\")\n    result: dict[str, str] = {}\n    for pair in cleaned.split(\"&\"):\n        if not pair:\n            continue\n        if \"=\" in pair:\n            key, value = pair.split(\"=\", 1)\n        else:\n            key, value = pair, \"\"\n        result[key] = value\n    return result\n",
+    "tests/test_query_decoder.py": "from src.query_decoder import parse_query\n\n\ndef test_parse_query_decodes_percent_and_plus():\n    parsed = parse_query(\"?city=New+York&note=hello%20world&flag\")\n    assert parsed == {\"city\": \"New York\", \"note\": \"hello world\", \"flag\": \"\"}\n    assert parse_query(\"\") == {}\n"
+  },
+  "reference_patch": {
+    "src/query_decoder.py": "from urllib.parse import unquote_plus\n\n\ndef parse_query(query: str) -> dict[str, str]:\n    \"\"\"Decode a URL query string into a key-value dictionary.\"\"\"\n    if not query:\n        return {}\n    cleaned = query.lstrip(\"?\")\n    result: dict[str, str] = {}\n    for pair in cleaned.split(\"&\"):\n        if not pair:\n            continue\n        if \"=\" in pair:\n            key, value = pair.split(\"=\", 1)\n        else:\n            key, value = pair, \"\"\n        result[unquote_plus(key)] = unquote_plus(value)\n    return result\n"
+  }
+}

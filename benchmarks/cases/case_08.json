@@ -1,0 +1,15 @@
+{
+  "case_id": "case_08",
+  "category": "exception_edge_case",
+  "title": "Zero-step range validation",
+  "bug_report": "float_range(0.0, 1.0, 0.0) raises ZeroDivisionError and negative steps are accepted instead of raising ValueError('step must be positive').",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/stepper.py": "def float_range(start: float, stop: float, step: float) -> list[float]:\n    \"\"\"Generate values from start up to stop (exclusive) in positive step increments.\"\"\"\n    count = int((stop - start) / step)\n    return [round(start + idx * step, 10) for idx in range(max(0, count))]\n",
+    "tests/test_stepper.py": "import pytest\n\nfrom src.stepper import float_range\n\n\ndef test_float_range_values_and_step_validation():\n    assert float_range(0.0, 1.0, 0.25) == [0.0, 0.25, 0.5, 0.75]\n    with pytest.raises(ValueError, match=\"positive\"):\n        float_range(0.0, 1.0, 0.0)\n    with pytest.raises(ValueError, match=\"positive\"):\n        float_range(0.0, 1.0, -0.5)\n"
+  },
+  "reference_patch": {
+    "src/stepper.py": "def float_range(start: float, stop: float, step: float) -> list[float]:\n    \"\"\"Generate values from start up to stop (exclusive) in positive step increments.\"\"\"\n    if step <= 0:\n        raise ValueError(\"step must be positive\")\n    count = int((stop - start) / step)\n    return [round(start + idx * step, 10) for idx in range(max(0, count))]\n"
+  }
+}

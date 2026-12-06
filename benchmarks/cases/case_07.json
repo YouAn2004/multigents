@@ -1,0 +1,15 @@
+{
+  "case_id": "case_07",
+  "category": "exception_edge_case",
+  "title": "Missing nested dictionary key lookup",
+  "bug_report": "get_nested raises KeyError or TypeError when a dotted path traverses a missing key or non-dict intermediate value.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/config_lookup.py": "from typing import Any\n\n\ndef get_nested(mapping: dict[str, Any], path: str, default: Any = None) -> Any:\n    \"\"\"Retrieve a nested value by dotted key path, returning default if absent.\"\"\"\n    current: Any = mapping\n    for part in path.split(\".\"):\n        current = current[part]\n    return current\n",
+    "tests/test_config_lookup.py": "from src.config_lookup import get_nested\n\n\ndef test_get_nested_missing_and_non_dict():\n    cfg = {\"db\": {\"host\": \"localhost\", \"port\": 5432}}\n    assert get_nested(cfg, \"db.host\") == \"localhost\"\n    assert get_nested(cfg, \"db.user\", \"guest\") == \"guest\"\n    assert get_nested(cfg, \"db.port.value\", 0) == 0\n"
+  },
+  "reference_patch": {
+    "src/config_lookup.py": "from typing import Any\n\n\ndef get_nested(mapping: dict[str, Any], path: str, default: Any = None) -> Any:\n    \"\"\"Retrieve a nested value by dotted key path, returning default if absent.\"\"\"\n    current: Any = mapping\n    for part in path.split(\".\"):\n        if not isinstance(current, dict) or part not in current:\n            return default\n        current = current[part]\n    return current\n"
+  }
+}

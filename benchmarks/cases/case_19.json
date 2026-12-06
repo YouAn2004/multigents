@@ -1,0 +1,13 @@
+{
+  "case_id": "case_19",
+  "category": "unreproducible_control",
+  "title": "Slugify whitespace normalisation control",
+  "bug_report": "User reported occasional double hyphens when slugifying titles with multiple spaces, though the current test suite passes.",
+  "expected_reproducible": false,
+  "files": {
+    "src/__init__.py": "",
+    "src/slugify.py": "import re\n\n\ndef slugify(text: str) -> str:\n    \"\"\"Convert text into a lowercase hyphenated URL slug.\"\"\"\n    cleaned = re.sub(r\"[^a-z0-9]+\", \"-\", text.lower())\n    return cleaned.strip(\"-\")\n",
+    "tests/test_slugify.py": "from src.slugify import slugify\n\n\ndef test_slugify_collapses_spaces_and_punctuation():\n    assert slugify(\"Hello   World!\") == \"hello-world\"\n    assert slugify(\"  MultiGents: Run 42  \") == \"multigents-run-42\"\n"
+  },
+  "reference_patch": null
+}

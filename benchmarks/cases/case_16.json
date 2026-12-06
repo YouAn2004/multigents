@@ -1,0 +1,17 @@
+{
+  "case_id": "case_16",
+  "category": "multi_file_logic",
+  "title": "Order discount and tax calculation across two modules",
+  "bug_report": "calculate_total returns wrong totals: apply_discount returns the discount amount instead of discounted subtotal, and checkout applies tax before deducting the discount.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/discounts.py": "def apply_discount(subtotal_pence: int, percent: int) -> int:\n    \"\"\"Return subtotal in pence after deducting a percentage discount.\"\"\"\n    if percent < 0 or percent > 100:\n        raise ValueError(\"percent must be between 0 and 100\")\n    discount = (subtotal_pence * percent) // 100\n    return discount\n",
+    "src/checkout.py": "from src.discounts import apply_discount\n\n\ndef calculate_total(subtotal_pence: int, discount_percent: int, vat_percent: int = 20) -> int:\n    \"\"\"Apply discount first, then add VAT rounded to nearest penny.\"\"\"\n    tax = round(subtotal_pence * vat_percent / 100)\n    discounted = apply_discount(subtotal_pence, discount_percent)\n    return discounted + tax\n",
+    "tests/test_checkout.py": "from src.checkout import calculate_total\nfrom src.discounts import apply_discount\n\n\ndef test_discount_and_vat_order():\n    assert apply_discount(1000, 10) == 900\n    assert calculate_total(1000, discount_percent=10, vat_percent=20) == 1080\n    assert calculate_total(500, discount_percent=0, vat_percent=20) == 600\n"
+  },
+  "reference_patch": {
+    "src/discounts.py": "def apply_discount(subtotal_pence: int, percent: int) -> int:\n    \"\"\"Return subtotal in pence after deducting a percentage discount.\"\"\"\n    if percent < 0 or percent > 100:\n        raise ValueError(\"percent must be between 0 and 100\")\n    discount = (subtotal_pence * percent) // 100\n    return subtotal_pence - discount\n",
+    "src/checkout.py": "from src.discounts import apply_discount\n\n\ndef calculate_total(subtotal_pence: int, discount_percent: int, vat_percent: int = 20) -> int:\n    \"\"\"Apply discount first, then add VAT rounded to nearest penny.\"\"\"\n    discounted = apply_discount(subtotal_pence, discount_percent)\n    tax = round(discounted * vat_percent / 100)\n    return discounted + tax\n"
+  }
+}

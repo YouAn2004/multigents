@@ -1,0 +1,15 @@
+{
+  "case_id": "case_06",
+  "category": "exception_edge_case",
+  "title": "Malformed ISO date handling",
+  "bug_report": "safe_parse_date raises ValueError or TypeError on blank, None or malformed date strings instead of returning None.",
+  "expected_reproducible": true,
+  "files": {
+    "src/__init__.py": "",
+    "src/dates.py": "from datetime import date\n\n\ndef safe_parse_date(raw: str | None) -> date | None:\n    \"\"\"Parse an ISO-8601 date string or return None when empty or malformed.\"\"\"\n    return date.fromisoformat(raw.strip())\n",
+    "tests/test_dates.py": "from datetime import date\n\nfrom src.dates import safe_parse_date\n\n\ndef test_safe_parse_date_valid_and_invalid():\n    assert safe_parse_date(\" 2026-04-15 \") == date(2026, 4, 15)\n    assert safe_parse_date(None) is None\n    assert safe_parse_date(\"   \") is None\n    assert safe_parse_date(\"15/04/2026\") is None\n"
+  },
+  "reference_patch": {
+    "src/dates.py": "from datetime import date\n\n\ndef safe_parse_date(raw: str | None) -> date | None:\n    \"\"\"Parse an ISO-8601 date string or return None when empty or malformed.\"\"\"\n    if raw is None:\n        return None\n    cleaned = raw.strip()\n    if not cleaned:\n        return None\n    try:\n        return date.fromisoformat(cleaned)\n    except ValueError:\n        return None\n"
+  }
+}
