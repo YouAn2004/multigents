@@ -8,7 +8,7 @@ export interface ReviewPanelProps {
   diff: string;
   diagnosis: string | null;
   verificationOutput: VerificationResult | string | null;
-  onDecision: (action: HumanAction) => void | Promise<void>;
+  onDecision: (action: HumanAction) => void | boolean | Promise<void | boolean>;
   createBranchOption?: boolean;
   isSubmitting?: boolean;
   exportPatchPath?: string | null;
@@ -137,10 +137,17 @@ export function ReviewPanel({
       return;
     }
 
-    await onDecision({
-      action,
-      ...(trimmedFeedback ? { feedback: trimmedFeedback } : {}),
-    });
+    try {
+      const result = await onDecision({
+        action,
+        ...(trimmedFeedback ? { feedback: trimmedFeedback } : {}),
+      });
+      if (action === "REVISE" && result !== false) {
+        setFeedback("");
+      }
+    } catch {
+      // Errors are surfaced by the parent caller; preserve draft feedback on failure.
+    }
   };
 
   return (

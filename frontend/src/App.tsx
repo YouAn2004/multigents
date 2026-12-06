@@ -179,9 +179,9 @@ export default function App() {
     }
   };
 
-  const handleDecision = async (action: HumanAction) => {
+  const handleDecision = async (action: HumanAction): Promise<boolean> => {
     if (!selectedRun) {
-      return;
+      return false;
     }
     setIsDeciding(true);
     setActionError(null);
@@ -191,10 +191,12 @@ export default function App() {
         refreshAll(selectedRun.run_id),
         refreshSelectedRun(selectedRun.run_id),
       ]);
+      return true;
     } catch (error) {
       setActionError(
         error instanceof Error ? error.message : "Failed to submit human decision."
       );
+      return false;
     } finally {
       setIsDeciding(false);
     }
@@ -263,6 +265,7 @@ export default function App() {
             />
 
             <ReviewPanel
+              key={selectedRun.run_id}
               status={selectedRun.status}
               revisionRound={selectedRun.revision_round}
               maxRevisionRounds={selectedRun.config.budget.max_revision_rounds}

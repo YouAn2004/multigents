@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { createRun } from "../api";
 import { PipelineTimeline } from "../components/PipelineTimeline";
 import { ReviewPanel } from "../components/ReviewPanel";
 import { Sidebar } from "../components/Sidebar";
@@ -426,6 +427,167 @@ describe("MultiGents Dashboard", () => {
     });
 
     expect(await screen.findByText("Pytest and ruff succeeded")).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("formats FastAPI 422 array detail errors without [object Object]", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: [
+            {
+              loc: ["body", "test_command"],
+              msg: "Value error, test_command must start with 'pytest'",
+              type: "value_error",
+            },
+          ],
+        }),
+        { status: 422, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      createRun({
+        repo_path: "/repos/demo",
+        bug_report: "Broken test",
+        test_command: "rm -rf /",
+        allow_test_edits: false,
+        sandbox_image: "multigents-sandbox:latest",
+        budget: {
+          max_repair_attempts: 3,
+          max_schema_retries: 2,
+          max_infra_retries: 3,
+          max_revision_rounds: 3,
+          max_total_tokens: 40000,
+          sandbox_timeout_sec: 30,
+        },
+      })
+    ).rejects.toThrow(/body\.test_command: Value error, test_command must start with 'pytest'/);
+
+    vi.unstubAllGlobals();
+  });
+
+  it("clears feedback after REVISE and resets ReviewPanel form state across run switches", async () => {
+    const user = userEvent.setup();
+    const onDecision = vi.fn().mockResolvedValue(undefined);
+
+    const { unmount } = render(
+      <ReviewPanel
+        status="AWAITING_APPROVAL"
+        revisionRound={0}
+        maxRevisionRounds={3}
+        diff={sampleDiff}
+        diagnosis="Needs edge case check."
+        verificationOutput={sampleVerification}
+        onDecision={onDecision}
+        createBranchOption={true}
+      />
+    );
+
+    const feedbackBox = screen.getByLabelText(/operator feedback/i);
+    await user.type(feedbackBox, "Also handle negative infinity");
+    await user.click(screen.getByRole("button", { name: /request revision/i }));
+
+    expect(onDecision).toHaveBeenCalledWith({
+      action: "REVISE",
+      feedback: "Also handle negative infinity",
+    });
+    expect(feedbackBox).toHaveValue("");
+    unmount();
+
+    const makeRun = (runId: string) => ({
+      run_id: runId,
+      thread_id: runId,
+      status: "AWAITING_APPROVAL" as const,
+      config: {
+        repo_path: `/repos/${runId}`,
+        bug_report: `Bug in ${runId}`,
+        test_command: "pytest -q",
+        allow_test_edits: false,
+        sandbox_image: "multigents-sandbox:latest",
+        budget: {
+          max_repair_attempts: 3,
+          max_schema_retries: 2,
+          max_infra_retries: 3,
+          max_revision_rounds: 3,
+          max_total_tokens: 40000,
+          sandbox_timeout_sec: 30,
+        },
+      },
+      model: "qwen2.5-coder:7b",
+      created_at: "2026-12-06T12:00:00Z",
+      updated_at: "2026-12-06T12:00:05Z",
+      current_diff: sampleDiff,
+      verification_result: sampleVerification,
+      repair_attempt: 1,
+      revision_round: 0,
+      tokens_used: 100,
+      attempt_history: [],
+      duration_ms: 500,
+      events: [],
+    });
+
+    const runOne = makeRun("run-one");
+    const runTwo = makeRun("run-two");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/health")) {
+          return new Response(
+            JSON.stringify({
+              postgres: { ok: true, detail: "ok" },
+              docker: { ok: true, detail: "ok" },
+              ollama: { ok: true, detail: "ok" },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.endsWith("/api/benchmarks")) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (url.includes("/api/runs?")) {
+          return new Response(JSON.stringify([runOne, runTwo]), { status: 200 });
+        }
+        if (url.endsWith("/api/runs/run-one")) {
+          return new Response(JSON.stringify(runOne), { status: 200 });
+        }
+        if (url.endsWith("/api/runs/run-two")) {
+          return new Response(JSON.stringify(runTwo), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      })
+    );
+
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        onmessage = null;
+        onerror = null;
+        close = vi.fn();
+      }
+    );
+
+    render(<App />);
+
+    const appBranchCheckbox = await screen.findByRole("checkbox", {
+      name: /create local branch/i,
+    });
+    const appFeedback = screen.getByLabelText(/operator feedback/i);
+
+    await user.click(appBranchCheckbox);
+    await user.type(appFeedback, "Draft note for run one");
+    expect(appBranchCheckbox).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: /run-two/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("checkbox", { name: /create local branch/i })).not.toBeChecked();
+      expect(screen.getByLabelText(/operator feedback/i)).toHaveValue("");
+    });
+
     vi.unstubAllGlobals();
   });
 });

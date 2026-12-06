@@ -9,6 +9,42 @@ import type {
   TraceEvent,
 } from "./types";
 
+function formatErrorDetail(detail: unknown): string | null {
+  if (typeof detail === "string" && detail.trim()) {
+    return detail;
+  }
+
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === "string") {
+          return item;
+        }
+        if (item && typeof item === "object") {
+          const record = item as { msg?: unknown; loc?: unknown };
+          const msg = typeof record.msg === "string" ? record.msg : "";
+          const loc = Array.isArray(record.loc)
+            ? record.loc.map(String).join(".")
+            : "";
+          if (loc && msg) {
+            return `${loc}: ${msg}`;
+          }
+          if (msg) {
+            return msg;
+          }
+        }
+        return null;
+      })
+      .filter((entry): entry is string => Boolean(entry));
+
+    if (parts.length > 0) {
+      return parts.join("; ");
+    }
+  }
+
+  return null;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     headers: {
@@ -21,9 +57,10 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     let message = `Request failed with status ${response.status}`;
     try {
-      const payload = (await response.json()) as { detail?: string };
-      if (payload.detail) {
-        message = payload.detail;
+      const payload = (await response.json()) as { detail?: unknown };
+      const formatted = formatErrorDetail(payload.detail);
+      if (formatted) {
+        message = formatted;
       }
     } catch {
       // Ignore non-JSON error responses.
