@@ -1,6 +1,7 @@
 """Sequential concurrency-1 run worker, decision lock manager and SSE event bus."""
 
 import asyncio
+import logging
 import threading
 import time
 from collections import deque
@@ -37,6 +38,9 @@ class DecisionConflictError(Exception):
 
 class RunNotFoundError(Exception):
     """Raised when a requested run_id does not exist in persistent storage."""
+
+
+logger = logging.getLogger(__name__)
 
 
 def _merge_record_from_state(
@@ -246,6 +250,10 @@ class SequentialRunWorker:
             run_id = await self._queue.get()
             try:
                 await self._execute_queued_run(run_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Unhandled error while executing queued run %s", run_id)
             finally:
                 self._queue.task_done()
                 await self._notify_if_idle()
@@ -291,13 +299,13 @@ class SequentialRunWorker:
             async with event_lock:
                 self._active_run_ids.add(run_id)
 
-            record = record.model_copy(
-                update={"status": RunStatus.RUNNING, "updated_at": utc_now_iso()}
-            )
-            await self._repo.update_run(record)
             started = time.monotonic()
-
             try:
+                record = record.model_copy(
+                    update={"status": RunStatus.RUNNING, "updated_at": utc_now_iso()}
+                )
+                await self._repo.update_run(record)
+                started = time.monotonic()
                 graph = self._build_run_graph(run_id)
                 state = await graph.ainvoke(
                     {
@@ -354,17 +362,18 @@ class SequentialRunWorker:
                         self._active_run_ids.add(run_id)
 
                     base_duration_ms = record.duration_ms
-                    if action.action in (
-                        HumanActionType.REVISE,
-                        HumanActionType.RETRY_FROM_CHECKPOINT,
-                    ):
-                        record = record.model_copy(
-                            update={"status": RunStatus.RUNNING, "updated_at": utc_now_iso()}
-                        )
-                        await self._repo.update_run(record)
-
                     started = time.monotonic()
                     try:
+                        if action.action in (
+                            HumanActionType.REVISE,
+                            HumanActionType.RETRY_FROM_CHECKPOINT,
+                        ):
+                            record = record.model_copy(
+                                update={"status": RunStatus.RUNNING, "updated_at": utc_now_iso()}
+                            )
+                            await self._repo.update_run(record)
+
+                        started = time.monotonic()
                         graph = self._build_run_graph(run_id)
                         state = await graph.ainvoke(
                             Command(resume=action),

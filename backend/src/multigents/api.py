@@ -228,17 +228,18 @@ def create_default_app() -> FastAPI:
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        await repo.open()
-        await repo.init_schema()
-        checkpointer = AsyncPostgresSaver(conn=pool, serde=build_checkpoint_serializer())
-        await checkpointer.setup()
-        worker.set_checkpointer(checkpointer)
-        await worker.start()
         try:
+            await pool.open(wait=True, timeout=10.0)
+            await repo.init_schema()
+            checkpointer = AsyncPostgresSaver(conn=pool, serde=build_checkpoint_serializer())
+            await checkpointer.setup()
+            worker.set_checkpointer(checkpointer)
+            await worker.start()
             yield
         finally:
             await worker.shutdown()
-            await repo.close()
+            if not pool.closed:
+                await pool.close()
 
     return create_app(
         settings=settings,

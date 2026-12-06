@@ -9,6 +9,7 @@ from typing import Any
 
 import aiosqlite
 import httpx
+import pytest
 from conftest import FakeLLMClient, FakeSandboxRunner
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -889,3 +890,111 @@ async def test_revise_duplicate_guard_revision_cap_reject_and_bad_command_422(
             assert rejected.json()["status"] == "REJECTED"
             assert rejected.json()["export_patch_path"] is None
         await worker.shutdown()
+
+
+async def test_worker_consumer_survives_transient_repo_error_and_processes_next_run(
+    make_sample_git_repo: Path,
+    fake_llm_happy: FakeLLMClient,
+    fake_sandbox_fix_passes: FakeSandboxRunner,
+    tmp_path: Path,
+) -> None:
+    """Verify _consume_loop stays alive after transient repo errors and runs subsequent tasks."""
+
+    class FlakyRunRepository(InMemoryRunRepository):
+        def __init__(self) -> None:
+            super().__init__()
+            self._fail_once = True
+
+        async def get_run(self, run_id: str) -> RunRecord | None:
+            if self._fail_once and run_id == "run-flaky-1":
+                self._fail_once = False
+                raise RuntimeError("transient postgres read failure")
+            return await super().get_run(run_id)
+
+    repo = FlakyRunRepository()
+    async with aiosqlite.connect(str(tmp_path / "cp_flaky.db")) as conn:
+        cp = AsyncSqliteSaver(conn, serde=build_checkpoint_serializer())
+        worker = SequentialRunWorker(
+            repo=repo,
+            checkpointer=cp,
+            llm=fake_llm_happy,
+            sandbox=fake_sandbox_fix_passes,
+            runs_root=tmp_path / "runs",
+        )
+        await worker.start()
+        cfg = RunConfig(repo_path=str(make_sample_git_repo), bug_report="flaky test")
+        await worker.enqueue("run-flaky-1", cfg)
+        await worker.enqueue("run-healthy-2", cfg)
+
+        await asyncio.wait_for(worker.wait_idle(), timeout=10.0)
+
+        run1 = await repo.get_run("run-flaky-1")
+        run2 = await repo.get_run("run-healthy-2")
+        assert run1 is not None and run1.status == RunStatus.QUEUED
+        assert run2 is not None and run2.status == RunStatus.AWAITING_APPROVAL
+        await worker.shutdown()
+
+
+async def test_create_default_app_lifespan_closes_pool_on_shutdown_and_startup_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify create_default_app lifespan opens and closes AsyncConnectionPool in all paths."""
+    import multigents.api as api_mod
+
+    created_pools: list[Any] = []
+    fail_init_schema = False
+
+    class FakeLifecyclePool:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            self.closed = True
+            self.open_calls = 0
+            self.close_calls = 0
+            created_pools.append(self)
+
+        async def open(self, wait: bool = False, timeout: float = 30.0) -> None:
+            self.open_calls += 1
+            self.closed = False
+
+        async def close(self) -> None:
+            self.close_calls += 1
+            self.closed = True
+
+        @asynccontextmanager
+        async def connection(self, timeout: float | None = None) -> AsyncIterator[Any]:
+            raise AssertionError("FakeLifecyclePool.connection should not be called")
+            yield None
+
+    class FakeSaver:
+        def __init__(self, conn: Any, serde: Any = None) -> None:
+            self.conn = conn
+            self.serde = serde
+            self.setup_calls = 0
+
+        async def setup(self) -> None:
+            self.setup_calls += 1
+
+    async def fake_init_schema(self: Any) -> None:
+        if fail_init_schema:
+            raise RuntimeError("schema init failed")
+
+    monkeypatch.setattr(api_mod, "AsyncConnectionPool", FakeLifecyclePool)
+    monkeypatch.setattr(api_mod, "AsyncPostgresSaver", FakeSaver)
+    monkeypatch.setattr(api_mod.PostgresRunRepository, "init_schema", fake_init_schema)
+
+    app_ok = api_mod.create_default_app()
+    pool_ok = created_pools[-1]
+    async with app_ok.router.lifespan_context(app_ok):
+        assert pool_ok.open_calls == 1
+        assert pool_ok.closed is False
+    assert pool_ok.close_calls == 1
+    assert pool_ok.closed is True
+
+    fail_init_schema = True
+    app_fail = api_mod.create_default_app()
+    pool_fail = created_pools[-1]
+    with pytest.raises(RuntimeError, match="schema init failed"):
+        async with app_fail.router.lifespan_context(app_fail):
+            pass
+    assert pool_fail.open_calls == 1
+    assert pool_fail.close_calls == 1
+    assert pool_fail.closed is True
