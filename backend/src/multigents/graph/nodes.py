@@ -616,6 +616,7 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
             msg = "Missing workspace_path or FixPlan for coder_agent."
             _emit(events, deps.event_sink, "coder_agent", "node_error", msg)
             return {
+                "current_diff": "",
                 "failed_node": "coder_agent",
                 "last_error": AgentError(
                     node="coder_agent",
@@ -650,7 +651,7 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
             events=events,
         )
         if response is None:
-            return meta
+            return {**meta, "current_diff": ""}
 
         latency_ms = meta.pop("_latency_ms")
         tokens_delta = meta.pop("_tokens_delta")
@@ -687,6 +688,7 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
             msg = "Missing workspace, base_commit, FixPlan or PatchProposal in patch_and_verify."
             _emit(events, deps.event_sink, "patch_and_verify", "node_error", msg)
             return {
+                "current_diff": "",
                 "failed_node": "patch_and_verify",
                 "last_error": AgentError(
                     node="patch_and_verify",
@@ -729,6 +731,7 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
                 )
                 return {
                     "attempt_history": [*attempt_history, record],
+                    "current_diff": "",
                     "failed_node": "patch_and_verify",
                     "last_error": AgentError(
                         node="patch_and_verify",
@@ -759,6 +762,7 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
             return {
                 "repair_attempt": next_attempt,
                 "attempt_history": [*attempt_history, record],
+                "current_diff": "",
                 "failed_node": "patch_and_verify",
                 "last_error": AgentError(
                     node="patch_and_verify",
@@ -770,6 +774,7 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
                 "events": events,
             }
         except WorkspaceError as exc:
+            _safe_reset_workspace(str(workspace_path), base_commit)
             latency_ms = int((time.monotonic() - node_start) * 1000)
             msg = f"Workspace failure during patch application: {exc}"
             _emit(
@@ -781,6 +786,7 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
                 latency_ms=latency_ms,
             )
             return {
+                "current_diff": "",
                 "failed_node": "patch_and_verify",
                 "last_error": AgentError(
                     node="patch_and_verify",
@@ -875,6 +881,7 @@ def create_nodes(deps: GraphDepsProtocol) -> dict[str, Callable[..., Any]]:
                 latency_ms=latency_ms,
             )
             return {
+                "current_diff": "",
                 "failed_node": "patch_and_verify",
                 "last_error": AgentError(
                     node="patch_and_verify",
