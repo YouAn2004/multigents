@@ -81,7 +81,7 @@ flowchart TD
 Copy-Item .env.example .env
 ```
 
-Default `.env` values target local Ollama (`http://localhost:11434`, model `qwen2.5:7b`), local PostgreSQL (`postgresql://multigents:multigents@localhost:5432/multigents`) and `multigents-sandbox:latest`.
+Default `.env` values target local Ollama (`http://localhost:11434`, model `qwen2.5:7b`), local PostgreSQL (`postgresql://multigents:multigents@localhost:5433/multigents`) and `multigents-sandbox:latest`.
 
 ### 2. Start PostgreSQL & Build the Offline Sandbox Image
 

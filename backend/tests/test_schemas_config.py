@@ -109,7 +109,7 @@ def test_settings_defaults():
     s = Settings(_env_file=None)
     assert s.ollama_base_url == "http://localhost:11434"
     assert s.llm_model == "qwen2.5:7b"
-    assert s.postgres_dsn == "postgresql://multigents:multigents@localhost:5432/multigents"
+    assert s.postgres_dsn == "postgresql://multigents:multigents@localhost:5433/multigents"
     assert s.sandbox_image == "multigents-sandbox:latest"
     assert s.worker_concurrency == 1
     assert isinstance(get_settings(), Settings)

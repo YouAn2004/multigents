@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     llm_api_key: str = "ollama"
     llm_model: str = "qwen2.5:7b"
     llm_timeout_sec: float = 120.0
-    postgres_dsn: str = "postgresql://multigents:multigents@localhost:5432/multigents"
+    postgres_dsn: str = "postgresql://multigents:multigents@localhost:5433/multigents"
     sandbox_image: str = "multigents-sandbox:latest"
     worker_concurrency: int = 1
     data_dir: Path = _REPO_ROOT / "data"
