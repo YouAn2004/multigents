@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main, "feat/**"]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  backend:
+    name: Backend (Pytest + Ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sync backend dependencies
+        run: uv sync --directory backend --dev
+
+      - name: Lint with Ruff
+        run: uv run --directory backend ruff check src tests
+
+      - name: Run Pytest suite (unit, fault-injection and benchmark corpus)
+        run: uv run --directory backend pytest -v
+
+  frontend:
+    name: Frontend (Vitest + TypeScript + Vite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      - name: Run Vitest suite
+        run: npm --prefix frontend test -- --run
+
+      - name: Type-check and build production bundle
+        run: npm --prefix frontend run build
