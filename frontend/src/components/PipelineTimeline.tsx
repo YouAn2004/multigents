@@ -1,4 +1,6 @@
+import { Fragment } from "react";
 import { Activity } from "lucide-react";
+import { formatDuration } from "../format";
 import type { RunStatus, TraceEvent } from "../types";
 
 export interface PipelineTimelineProps {
@@ -6,6 +8,7 @@ export interface PipelineTimelineProps {
   events: TraceEvent[];
   failedNode?: string | null;
   totalTokens?: number;
+  section?: "all" | "stepper" | "events";
 }
 
 interface StageDefinition {
@@ -153,20 +156,12 @@ const STAGE_DOT_CLASSES: Record<StageVisualState, string> = {
   pending: "bg-[#85858b]/40",
 };
 
-const STAGE_BAR_CLASSES: Record<StageVisualState, string> = {
-  completed: "bg-[#4cc38a]",
-  active: "bg-[#3b82f6]",
-  waiting: "bg-[#e5a93c]",
-  error: "bg-[#e5484d]",
-  pending: "bg-white/[0.08]",
-};
-
 const STAGE_STATE_LABELS: Record<StageVisualState, string> = {
   completed: "Done",
   active: "Running",
   waiting: "Waiting",
   error: "Failed",
-  pending: "Idle",
+  pending: "Pending",
 };
 
 const STAGE_STATE_TEXT: Record<StageVisualState, string> = {
@@ -190,144 +185,146 @@ export function PipelineTimeline({
   events,
   failedNode,
   totalTokens,
+  section = "all",
 }: PipelineTimelineProps) {
   const cumulativeEventTokens = events.reduce((sum, ev) => sum + (ev.tokens_delta || 0), 0);
   const displayedTokens = Math.max(cumulativeEventTokens, totalTokens ?? 0);
   const totalLatencyMs = events.reduce((sum, ev) => sum + (ev.latency_ms || 0), 0);
 
+  const showStepper = section === "all" || section === "stepper";
+  const showEvents = section === "all" || section === "events";
+
+  const stageStates = STAGES.map((stage, index) => ({
+    stage,
+    state: computeStageState(index, stage, events, status, failedNode),
+    latency: events
+      .filter((ev) => stage.nodes.includes(ev.node))
+      .reduce((sum, ev) => sum + (ev.latency_ms || 0), 0),
+  }));
+
   return (
-    <section className="rounded-xl border border-white/[0.08] bg-[#19191b] p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <Activity className="h-4 w-4 text-[#85858b]" strokeWidth={1.5} />
-          <h2 className="text-sm font-medium text-[#ededed]">Pipeline trace</h2>
-        </div>
-
-        <div className="flex items-center gap-4 font-mono text-xs tabular-nums">
-          <span className="text-[#85858b]">
-            Tokens{" "}
-            <span className="font-medium text-[#ededed]">
-              {displayedTokens.toLocaleString("en-GB")}
-            </span>
-          </span>
-          <span className="h-3 w-px bg-white/[0.08]" aria-hidden="true" />
-          <span className="text-[#85858b]">
-            Latency{" "}
-            <span className="font-medium text-[#ededed]">
-              {totalLatencyMs} ms
-            </span>
-          </span>
-        </div>
-      </div>
-
-      {/* Moment 1: Connected 5-stage state-machine rail with latency share bars */}
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {STAGES.map((stage, index) => {
-          const stageState = computeStageState(index, stage, events, status, failedNode);
-          const stageLatency = events
-            .filter((ev) => stage.nodes.includes(ev.node))
-            .reduce((sum, ev) => sum + (ev.latency_ms || 0), 0);
-          const latencyRatio =
-            totalLatencyMs > 0
-              ? Math.max(stageLatency > 0 ? 8 : 0, Math.round((stageLatency / totalLatencyMs) * 100))
-              : stageState === "completed" || stageState === "waiting"
-                ? 100
-                : 0;
-
-          return (
-            <div
-              key={stage.id}
-              data-stage-state={stageState}
-              className={`relative flex flex-col justify-between overflow-hidden rounded-lg border p-3 transition-colors duration-150 ${
-                stageState === "active"
-                  ? "border-[#3b82f6]/40 bg-[#232325]"
-                  : stageState === "error"
-                    ? "border-[#e5484d]/30 bg-[#1f1718]"
-                    : "border-white/[0.08] bg-[#141415]"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2">
-                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STAGE_DOT_CLASSES[stageState]}`} />
-                  <span className="text-[13px] font-medium text-[#ededed]">
-                    {stage.label}
-                  </span>
-                </span>
-                <span className={`font-mono text-[11px] ${STAGE_STATE_TEXT[stageState]}`}>
-                  {STAGE_STATE_LABELS[stageState]}
-                </span>
-              </div>
-
-              <div className="mt-3 flex items-center justify-between font-mono text-[11px] tabular-nums text-[#85858b]">
-                <span>0{index + 1}</span>
-                <span>{stageLatency} ms</span>
-              </div>
-
-              <div className="mt-2 h-0.5 w-full overflow-hidden rounded bg-white/[0.06]">
+    <div className="space-y-4">
+      {showStepper && (
+        <section
+          aria-label="Pipeline stages"
+          className="rounded-xl border border-white/[0.08] bg-[#19191b] px-4 py-3"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            {stageStates.map(({ stage, state, latency }, index) => (
+              <Fragment key={stage.id}>
                 <div
-                  className={`h-full ${STAGE_BAR_CLASSES[stageState]}`}
-                  style={{ width: `${latencyRatio}%` }}
-                />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="overflow-hidden rounded-lg border border-white/[0.08] bg-[#141415]">
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-2">
-          <span className="text-xs font-medium text-[#a1a1a6]">
-            Event log
-          </span>
-          <span className="font-mono text-xs tabular-nums text-[#85858b]">
-            {events.length} events
-          </span>
-        </div>
-
-        {events.length === 0 ? (
-          <div className="px-4 py-8 text-center text-xs text-[#85858b]">
-            Waiting for events
-          </div>
-        ) : (
-          <ul className="max-h-64 divide-y divide-white/[0.06] overflow-y-auto">
-            {events.map((ev, idx) => {
-              const tone = getEventTone(ev.event_type);
-              const highlighted = isFailureOrRecoveryEvent(ev.event_type);
-              return (
-                <li
-                  key={`${ev.timestamp}-${ev.node}-${ev.event_type}-${idx}`}
-                  className={`flex flex-col gap-2 px-4 py-2 text-xs sm:flex-row sm:items-center sm:justify-between ${
-                    highlighted ? "bg-[#e5484d]/[0.04]" : ""
+                  data-stage-state={state}
+                  className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border px-3 py-2 transition-colors duration-150 ${
+                    state === "active"
+                      ? "border-[#3b82f6]/40 bg-[#232325]"
+                      : state === "error"
+                        ? "border-[#e5484d]/30 bg-[#1f1718]"
+                        : "border-white/[0.06] bg-[#141415]"
                   }`}
                 >
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="font-mono text-[11px] tabular-nums text-[#85858b]">
-                      {formatTimestamp(ev.timestamp)}
-                    </span>
-                    <span className="rounded border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[11px] text-[#a1a1a6]">
-                      {ev.node}
-                    </span>
-                    <span
-                      data-event-tone={tone}
-                      className={`rounded border px-2 py-0.5 font-mono text-[11px] font-medium ${EVENT_TONE_CLASSES[tone]}`}
-                    >
-                      {ev.event_type}
-                    </span>
-                    <span className="truncate text-[#ededed]">{ev.message}</span>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${STAGE_DOT_CLASSES[state]}`} />
+                    <div className="min-w-0">
+                      <div className="truncate text-[13px] font-medium text-[#ededed]">
+                        {stage.label}
+                      </div>
+                      <div className={`text-[11px] ${STAGE_STATE_TEXT[state]}`}>
+                        {STAGE_STATE_LABELS[state]}
+                      </div>
+                    </div>
                   </div>
+                  <span className="shrink-0 text-xs tabular-nums text-[#85858b]">
+                    {latency > 0 ? formatDuration(latency) : ""}
+                  </span>
+                </div>
 
-                  <div className="flex shrink-0 items-center gap-4 font-mono text-[11px] tabular-nums">
-                    <span className="text-[#85858b]">{ev.latency_ms} ms</span>
-                    <span className={ev.tokens_delta > 0 ? "text-[#ededed]" : "text-[#85858b]"}>
-                      +{ev.tokens_delta} tok
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-    </section>
+                {index < stageStates.length - 1 && (
+                  <div
+                    aria-hidden="true"
+                    className={`hidden h-px w-4 shrink-0 sm:block ${
+                      state === "completed" ? "bg-[#4cc38a]/40" : "bg-white/[0.10]"
+                    }`}
+                  />
+                )}
+              </Fragment>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {showEvents && (
+        <section className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#19191b]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-3">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-[#85858b]" strokeWidth={1.5} />
+              <h2 className="text-sm font-medium text-[#ededed]">Live trace</h2>
+              <span className="text-xs tabular-nums text-[#85858b]">
+                {events.length} events
+              </span>
+            </div>
+
+            <div className="flex items-center gap-4 text-xs tabular-nums">
+              <span className="text-[#85858b]">
+                Tokens{" "}
+                <span className="font-medium text-[#ededed]">
+                  {displayedTokens.toLocaleString("en-GB")}
+                </span>
+              </span>
+              <span className="h-3 w-px bg-white/[0.08]" aria-hidden="true" />
+              <span className="text-[#85858b]">
+                Trace latency{" "}
+                <span className="font-medium text-[#ededed]">
+                  {formatDuration(totalLatencyMs)}
+                </span>
+              </span>
+            </div>
+          </div>
+
+          {events.length === 0 ? (
+            <div className="px-5 py-12 text-center text-xs text-[#85858b]">
+              Waiting for pipeline events
+            </div>
+          ) : (
+            <ul className="max-h-[480px] divide-y divide-white/[0.06] overflow-y-auto bg-[#141415]">
+              {events.map((ev, idx) => {
+                const tone = getEventTone(ev.event_type);
+                const highlighted = isFailureOrRecoveryEvent(ev.event_type);
+                return (
+                  <li
+                    key={`${ev.timestamp}-${ev.node}-${ev.event_type}-${idx}`}
+                    className={`flex flex-col gap-2 px-5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                      highlighted ? "bg-[#e5484d]/[0.04]" : ""
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="text-xs tabular-nums text-[#85858b]">
+                        {formatTimestamp(ev.timestamp)}
+                      </span>
+                      <span className="rounded-md border border-white/[0.08] bg-[#19191b] px-2 py-0.5 text-[11px] text-[#a1a1a6]">
+                        {ev.node}
+                      </span>
+                      <span
+                        data-event-tone={tone}
+                        className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${EVENT_TONE_CLASSES[tone]}`}
+                      >
+                        {ev.event_type}
+                      </span>
+                      <span className="text-[13px] text-[#ededed]">{ev.message}</span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-4 text-xs tabular-nums">
+                      <span className="text-[#85858b]">{formatDuration(ev.latency_ms)}</span>
+                      <span className={ev.tokens_delta > 0 ? "text-[#ededed]" : "text-[#85858b]"}>
+                        +{ev.tokens_delta.toLocaleString("en-GB")} tok
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+    </div>
   );
 }

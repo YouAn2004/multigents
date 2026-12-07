@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { createRun } from "../api";
+import { NewRunModal } from "../components/NewRunModal";
 import { PipelineTimeline } from "../components/PipelineTimeline";
 import { ReviewPanel } from "../components/ReviewPanel";
 import { Sidebar } from "../components/Sidebar";
@@ -221,10 +222,12 @@ describe("MultiGents Dashboard", () => {
     expect(screen.getAllByText(/420\s*ms/i).length).toBeGreaterThanOrEqual(1);
   });
 
-  it("renders health badges and submits a new run from Sidebar", async () => {
+  it("renders health footer in Sidebar and submits a new run from NewRunModal", async () => {
     const user = userEvent.setup();
-    const onCreateRun = vi.fn().mockResolvedValue(undefined);
+    const onCreateRun = vi.fn().mockResolvedValue(true);
     const onSelectRun = vi.fn();
+    const onOpenNewRun = vi.fn();
+    const onClose = vi.fn();
 
     const health: HealthResponse = {
       ollama: { ok: true, detail: "Connected to qwen2.5-coder:7b" },
@@ -275,21 +278,31 @@ describe("MultiGents Dashboard", () => {
     ];
 
     render(
-      <Sidebar
-        health={health}
-        benchmarks={benchmarks}
-        runs={runs}
-        selectedRunId="run-abc123"
-        onSelectRun={onSelectRun}
-        onCreateRun={onCreateRun}
-        isSubmitting={false}
-      />
+      <>
+        <Sidebar
+          health={health}
+          runs={runs}
+          selectedRunId="run-abc123"
+          onSelectRun={onSelectRun}
+          onOpenNewRun={onOpenNewRun}
+        />
+        <NewRunModal
+          isOpen={true}
+          benchmarks={benchmarks}
+          isSubmitting={false}
+          onClose={onClose}
+          onCreateRun={onCreateRun}
+        />
+      </>
     );
 
     const healthRegion = screen.getByLabelText(/system health/i);
     expect(within(healthRegion).getByText("Ollama")).toBeInTheDocument();
     expect(within(healthRegion).getByText("Docker")).toBeInTheDocument();
     expect(within(healthRegion).getByText("Postgres")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /new run/i }));
+    expect(onOpenNewRun).toHaveBeenCalledTimes(1);
 
     const repoInput = screen.getByLabelText(/repository path/i);
     const bugInput = screen.getByLabelText(/bug report/i);
@@ -314,8 +327,8 @@ describe("MultiGents Dashboard", () => {
         allow_test_edits: true,
       })
     );
+    expect(onClose).toHaveBeenCalledTimes(1);
 
-    // Ensure App module is also imported cleanly
     expect(App).toBeDefined();
   });
 
@@ -405,12 +418,11 @@ describe("MultiGents Dashboard", () => {
     }
     vi.stubGlobal("EventSource", MockEventSource);
 
+    const user = userEvent.setup();
     render(<App />);
 
-    expect(await screen.findByText(/Missing guard for b == 0/)).toBeInTheDocument();
-    expect(screen.getByText("Triaged division failure")).toBeInTheDocument();
-    expect(screen.getByText("+ if b == 0:")).toHaveAttribute("data-diff-kind", "add");
-    expect(screen.getByText("- return a / b")).toHaveAttribute("data-diff-kind", "remove");
+    // RUNNING runs auto-select the Live Trace tab.
+    expect(await screen.findByText("Triaged division failure")).toBeInTheDocument();
 
     expect(lastSource).not.toBeNull();
     act(() => {
@@ -427,6 +439,15 @@ describe("MultiGents Dashboard", () => {
     });
 
     expect(await screen.findByText("Pytest and ruff succeeded")).toBeInTheDocument();
+
+    // Switching to Review & Diff shows diagnosis, diff line kinds, and Pytest/Ruff tabs.
+    await user.click(screen.getByRole("tab", { name: /review & diff/i }));
+    expect(await screen.findByText(/Missing guard for b == 0/)).toBeInTheDocument();
+    expect(screen.getByText("+ if b == 0:")).toHaveAttribute("data-diff-kind", "add");
+    expect(screen.getByText("- return a / b")).toHaveAttribute("data-diff-kind", "remove");
+    await user.click(screen.getByRole("button", { name: /^ruff$/i }));
+    expect(screen.getByText("All checks passed!")).toBeInTheDocument();
+
     vi.unstubAllGlobals();
   });
 
@@ -722,9 +743,9 @@ describe("MultiGents Dashboard", () => {
     expect(triageCard).toHaveAttribute("data-stage-state", "completed");
   });
 
-  it("populates repoPath and bugReport when selecting a benchmark in Sidebar", async () => {
+  it("populates repoPath and bugReport when selecting a benchmark in NewRunModal", async () => {
     const user = userEvent.setup();
-    const onCreateRun = vi.fn().mockResolvedValue(undefined);
+    const onCreateRun = vi.fn().mockResolvedValue(true);
     const benchmarks: BenchmarkCase[] = [
       {
         case_id: "case_01",
@@ -734,14 +755,12 @@ describe("MultiGents Dashboard", () => {
     ];
 
     render(
-      <Sidebar
-        health={null}
+      <NewRunModal
+        isOpen={true}
         benchmarks={benchmarks}
-        runs={[]}
-        selectedRunId={null}
-        onSelectRun={vi.fn()}
-        onCreateRun={onCreateRun}
         isSubmitting={false}
+        onClose={vi.fn()}
+        onCreateRun={onCreateRun}
       />
     );
 
@@ -811,6 +830,11 @@ describe("MultiGents Dashboard", () => {
       run_id: "run-active-2",
       thread_id: "run-active-2",
       status: "RUNNING" as const,
+      config: {
+        ...nonLiveRun.config,
+        repo_path: "/repos/run-active-2",
+        bug_report: "Active run",
+      },
       plan: {
         root_cause: "Active diagnosis",
         allowed_files: ["app.py"],
@@ -881,8 +905,9 @@ describe("MultiGents Dashboard", () => {
     expect(createdSources).toHaveLength(0);
 
     await user.click(screen.getByRole("button", { name: /run-active-2/i }));
-    expect(await screen.findByText(/Active diagnosis/)).toBeInTheDocument();
-    expect(createdSources).toHaveLength(1);
+    await waitFor(() => {
+      expect(createdSources).toHaveLength(1);
+    });
     expect(createdSources[0].url).toContain("/api/runs/run-active-2/stream");
 
     const callsBeforeBurst = detailCalls.filter((id) => id === "run-active-2").length;
