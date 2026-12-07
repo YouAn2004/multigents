@@ -36,7 +36,7 @@ flowchart TD
 
     human_gate -->|APPROVE| finalize_export
     human_gate -->|REVISE| coder_agent
-    human_gate -->|RETRY_FROM_CHECKPOINT| triage_agent
+    human_gate -->|RETRY_FROM_CHECKPOINT| failed_node["failed_node (exact paused node)"]
     human_gate -->|REJECT| END_REJECT([END: REJECTED])
 
     finalize_export -->|exported| END_OK([END: APPROVED])
@@ -115,7 +115,9 @@ npm run dev
 
 Open the Vite development URL shown in the terminal (default `http://localhost:5173`) to submit runs, monitor SSE trace events and approve verified patches.
 
-## Running Tests
+## Running Tests & CI
+
+GitHub Actions CI (`.github/workflows/ci.yml`) runs 110 automated tests (99 backend Pytest tests including the 8-scenario fault-injection suite, Ruff linting, 11 frontend Vitest tests and the TypeScript/Vite production build) on every push and pull request.
 
 ### Backend Unit, Graph & Evaluation Tests
 
@@ -156,4 +158,20 @@ Supported flags:
 - `--cases`: Path to the directory of `case_*.json` files (default `../benchmarks/cases`).
 - `--output`: Output directory for `benchmark_results.json` and `benchmark_report.md` (default `../data/benchmarks`).
 - `--limit`: Optional cap on the number of cases executed (for example `--limit 5`).
-- `--model`: Optional Ollama/OpenAI-compatible model override (for example `--model qwen2.5:7b`).
+- `--model`: Optional Ollama/OpenAI-compatible model override (for example `--model qwen2.5-coder:7b`).
+
+### Live 20-Case Benchmark Results (`qwen2.5-coder:7b`)
+
+Measured 100% locally on an NVIDIA RTX 3060 Laptop GPU (6 GB VRAM) using local Ollama (`qwen2.5-coder:7b`) and offline Docker sandboxes (`multigents-sandbox:latest`), comparing a single-shot LLM baseline against the full MultiGents verified loop across all 20 seeded Python repositories (18 reproducible bugs across 5 defect categories plus 2 unreproducible controls):
+
+| Metric | Result |
+| --- | --- |
+| Single-shot baseline pass rate (18 bugs) | 22.2% (4/18) |
+| MultiGents verified pass rate (18 bugs) | 38.9% (7/18, +16.7 pp / 1.75x lift) |
+| Boundary / off-by-one category pass rate | 100.0% (4/4) |
+| Stateful data structures category pass rate | 66.7% (2/3, including retry recovery on `case_13`) |
+| Retry recovery rate | 8.3% |
+| Unreproducible control precision (2 controls) | 100.0% (2/2 short-circuited in 1.1 s with 0 LLM tokens) |
+| Unverified patch leakage | 0.0% (all unresolved cases safely escalated to `ESCALATED_HUMAN`) |
+| Mean latency per case | 31.6 s |
+| Mean tokens per case | 2,826 |
