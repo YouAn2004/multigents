@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Check, FileDiff, GitBranch, RotateCcw, ShieldAlert, X } from "lucide-react";
 import type { HumanAction, RunStatus, VerificationResult } from "../types";
 
 export interface ReviewPanelProps {
@@ -15,34 +16,53 @@ export interface ReviewPanelProps {
   exportBranchName?: string | null;
 }
 
-function getDiffLineClass(line: string): string {
+type DiffLineKind = "meta" | "hunk" | "add" | "remove" | "context";
+
+function getDiffLineKind(line: string): DiffLineKind {
   if (line.startsWith("+++") || line.startsWith("---")) {
-    return "bg-slate-900/90 text-slate-400 font-semibold";
+    return "meta";
   }
   if (line.startsWith("@@")) {
-    return "bg-sky-950/50 text-sky-300";
+    return "hunk";
   }
   if (line.startsWith("+")) {
-    return "bg-emerald-950/60 text-emerald-300";
+    return "add";
   }
   if (line.startsWith("-")) {
-    return "bg-rose-950/60 text-rose-300";
+    return "remove";
   }
-  return "text-slate-300";
+  return "context";
+}
+
+function getDiffLineClass(line: string): string {
+  const kind = getDiffLineKind(line);
+  if (kind === "meta") {
+    return "bg-[#19191b] text-[#a1a1a6] font-medium";
+  }
+  if (kind === "hunk") {
+    return "bg-[#3b82f6]/10 text-[#93c5fd]";
+  }
+  if (kind === "add") {
+    return "bg-[#4cc38a]/10 text-[#8ce3b5]";
+  }
+  if (kind === "remove") {
+    return "bg-[#e5484d]/10 text-[#f39a9d]";
+  }
+  return "text-[#a1a1a6]";
 }
 
 function renderVerificationSection(verificationOutput: VerificationResult | string | null) {
   if (verificationOutput === null || verificationOutput === "") {
     return (
-      <p className="text-xs text-slate-500">
-        No sandbox verification output recorded yet.
+      <p className="text-xs text-[#85858b]">
+        No verification output yet
       </p>
     );
   }
 
   if (typeof verificationOutput === "string") {
     return (
-      <pre className="max-h-48 overflow-auto rounded border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200 whitespace-pre-wrap">
+      <pre className="max-h-48 overflow-auto rounded-lg border border-white/[0.08] bg-[#0f0f10] p-3 font-mono text-xs text-[#ededed] whitespace-pre-wrap">
         {verificationOutput}
       </pre>
     );
@@ -50,44 +70,41 @@ function renderVerificationSection(verificationOutput: VerificationResult | stri
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+      <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
         <span
-          className={`rounded border px-2 py-0.5 font-semibold ${
+          className={`flex items-center gap-2 rounded border px-2 py-1 font-medium ${
             verificationOutput.passed
-              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-              : "border-rose-500/40 bg-rose-500/15 text-rose-300"
+              ? "border-[#4cc38a]/25 bg-[#4cc38a]/10 text-[#4cc38a]"
+              : "border-[#e5484d]/30 bg-[#e5484d]/10 text-[#f39a9d]"
           }`}
         >
-          {verificationOutput.passed ? "VERIFIED PASS" : "VERIFICATION FAILED"}
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              verificationOutput.passed ? "bg-[#4cc38a]" : "bg-[#e5484d]"
+            }`}
+          />
+          {verificationOutput.passed ? "Verified pass" : "Verification failed"}
         </span>
-        <span className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-slate-300">
-          exit {verificationOutput.exit_code}
-        </span>
-        <span className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-slate-300">
-          {verificationOutput.duration_ms} ms
-        </span>
+        <span className="text-[#a1a1a6]">exit {verificationOutput.exit_code}</span>
+        <span className="text-[#85858b]">{verificationOutput.duration_ms} ms</span>
         {verificationOutput.timed_out && (
-          <span className="rounded border border-red-500/40 bg-red-500/15 px-2 py-0.5 text-red-300">
-            TIMED OUT
+          <span className="rounded border border-[#e5484d]/30 bg-[#e5484d]/10 px-2 py-0.5 text-[#f39a9d]">
+            Timed out
           </span>
         )}
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
-        <div>
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            pytest output
-          </div>
-          <pre className="max-h-48 overflow-auto rounded border border-slate-800 bg-slate-950 p-2.5 font-mono text-xs text-slate-200 whitespace-pre-wrap">
+        <div className="space-y-2">
+          <div className="text-xs font-medium text-[#a1a1a6]">Pytest</div>
+          <pre className="max-h-48 overflow-auto rounded-lg border border-white/[0.08] bg-[#0f0f10] p-3 font-mono text-xs text-[#ededed] whitespace-pre-wrap">
             {verificationOutput.pytest_output || "(empty)"}
           </pre>
         </div>
 
-        <div>
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            ruff output
-          </div>
-          <pre className="max-h-48 overflow-auto rounded border border-slate-800 bg-slate-950 p-2.5 font-mono text-xs text-slate-200 whitespace-pre-wrap">
+        <div className="space-y-2">
+          <div className="text-xs font-medium text-[#a1a1a6]">Ruff</div>
+          <pre className="max-h-48 overflow-auto rounded-lg border border-white/[0.08] bg-[#0f0f10] p-3 font-mono text-xs text-[#ededed] whitespace-pre-wrap">
             {verificationOutput.ruff_output || "(empty)"}
           </pre>
         </div>
@@ -151,90 +168,105 @@ export function ReviewPanel({
   };
 
   return (
-    <section className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/70 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-        <div>
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-            Verification &amp; Human Review Gate
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-400">
-            Revision round {revisionRound} of {maxRevisionRounds}
-          </p>
+    <section className="space-y-5 rounded-xl border border-white/[0.08] bg-[#19191b] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+        <div className="flex items-center gap-2">
+          <ShieldAlert className="h-4 w-4 text-[#85858b]" strokeWidth={1.5} />
+          <div>
+            <h2 className="text-sm font-medium text-[#ededed]">Human review gate</h2>
+            <p className="font-mono text-xs tabular-nums text-[#85858b]">
+              Revision {revisionRound} of {maxRevisionRounds}
+            </p>
+          </div>
         </div>
 
-        <span className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-xs text-slate-200">
+        <span className="rounded border border-white/[0.10] bg-[#141415] px-2.5 py-1 font-mono text-xs text-[#ededed]">
           {status}
         </span>
       </div>
 
-      <div>
-        <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Root-cause diagnosis
-        </h3>
-        <div className="rounded border border-slate-800 bg-slate-950/90 p-3 text-xs leading-relaxed text-slate-200">
-          {diagnosis || "Diagnosis not yet generated."}
+      <div className="space-y-2">
+        <h3 className="text-xs font-medium text-[#a1a1a6]">Root-cause diagnosis</h3>
+        <div className="rounded-lg border border-white/[0.08] bg-[#141415] p-3 text-[13px] leading-relaxed text-[#ededed] whitespace-pre-wrap">
+          {diagnosis || "Diagnosis pending"}
         </div>
       </div>
 
-      <div>
-        <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Proposed patch diff
-        </h3>
+      {/* Moment 2: Unified diff workbench */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h3 className="flex items-center gap-2 text-xs font-medium text-[#a1a1a6]">
+            <FileDiff className="h-3.5 w-3.5 text-[#85858b]" strokeWidth={1.5} />
+            <span>Proposed diff</span>
+          </h3>
+          {diffLines.length > 0 && (
+            <span className="font-mono text-[11px] tabular-nums text-[#85858b]">
+              {diffLines.length} lines
+            </span>
+          )}
+        </div>
         {diffLines.length === 0 ? (
-          <div className="rounded border border-slate-800 bg-slate-950/90 p-3 text-xs text-slate-500">
-            No unified diff available for this state.
+          <div className="rounded-lg border border-white/[0.08] bg-[#0f0f10] p-3 text-xs text-[#85858b]">
+            No unified diff available
           </div>
         ) : (
-          <div className="max-h-72 overflow-auto rounded border border-slate-800 bg-slate-950 font-mono text-xs">
+          <div className="max-h-72 overflow-auto rounded-lg border border-white/[0.08] bg-[#0f0f10] font-mono text-xs">
             {diffLines.map((line, index) => (
               <div
                 key={`${index}-${line.slice(0, 16)}`}
-                className={`px-3 py-0.5 whitespace-pre ${getDiffLineClass(line)}`}
+                className={`flex ${getDiffLineClass(line)}`}
               >
-                {line || " "}
+                <span className="w-10 shrink-0 select-none border-r border-white/[0.06] px-2 py-0.5 text-right tabular-nums text-[#85858b]">
+                  {index + 1}
+                </span>
+                <span
+                  data-diff-kind={getDiffLineKind(line)}
+                  className="flex-1 px-3 py-0.5 whitespace-pre"
+                >
+                  {line || " "}
+                </span>
               </div>
             ))}
           </div>
         )}
       </div>
 
-      <div>
-        <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Sandbox verification output
-        </h3>
+      <div className="space-y-2">
+        <h3 className="text-xs font-medium text-[#a1a1a6]">Verification output</h3>
         {renderVerificationSection(verificationOutput)}
       </div>
 
       {isInteractiveGate ? (
-        <div className="space-y-3 border-t border-slate-800 pt-3">
+        <div className="space-y-4 border-t border-white/[0.08] pt-4">
           {(isAwaitingApproval || isEscalatedHuman) && (
-            <div>
+            <div className="space-y-2">
               <label
                 htmlFor="hitl-feedback"
-                className="mb-1 block text-xs font-medium text-slate-300"
+                className="block text-xs text-[#a1a1a6]"
               >
-                Operator feedback (optional for Request Revision or Reject)
+                Operator feedback (optional)
               </label>
               <textarea
                 id="hitl-feedback"
                 rows={2}
                 value={feedback}
                 onChange={(e) => setFeedback(e.target.value)}
-                placeholder="Provide guidance for the next repair revision..."
-                className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-sky-500 focus:outline-none"
+                placeholder="Guidance for the next revision"
+                className="w-full rounded-lg border border-white/[0.08] bg-[#141415] px-3 py-2 text-[13px] text-[#ededed] placeholder:text-[#85858b] transition-colors duration-150 hover:border-white/[0.14] focus-visible:border-[#3b82f6] focus-visible:outline-none"
               />
             </div>
           )}
 
           {isAwaitingApproval && createBranchOption && (
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-[#a1a1a6] transition-colors duration-150 hover:text-[#ededed]">
               <input
                 type="checkbox"
                 checked={createBranch}
                 onChange={(e) => setCreateBranch(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 text-emerald-500 focus:ring-emerald-500"
+                className="h-4 w-4 rounded border-white/[0.16] bg-[#141415] accent-[#4cc38a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
               />
-              Create local branch
+              <GitBranch className="h-3.5 w-3.5 text-[#85858b]" strokeWidth={1.5} />
+              <span>Create local branch</span>
             </label>
           )}
 
@@ -244,9 +276,10 @@ export function ReviewPanel({
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => void handleAction("APPROVE")}
-                className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-9 items-center gap-2 rounded-lg bg-[#4cc38a] px-4 text-[13px] font-medium text-[#0b1a12] transition-colors duration-150 hover:bg-[#5cd099] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4cc38a] disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Approve &amp; Export Patch
+                <Check className="h-4 w-4" strokeWidth={1.5} />
+                <span>Approve &amp; Export Patch</span>
               </button>
             )}
 
@@ -255,9 +288,10 @@ export function ReviewPanel({
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => void handleAction("RETRY_FROM_CHECKPOINT")}
-                className="rounded bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-purple-500 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-9 items-center gap-2 rounded-lg bg-[#ededed] px-4 text-[13px] font-medium text-[#141415] transition-colors duration-150 hover:bg-white active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6] disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Resume from Checkpoint
+                <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>Resume from Checkpoint</span>
               </button>
             )}
 
@@ -268,12 +302,13 @@ export function ReviewPanel({
                 onClick={() => void handleAction("REVISE")}
                 title={
                   canRevise
-                    ? "Return patch to planner and coder with feedback"
+                    ? "Return patch to coder with feedback"
                     : "Maximum revision rounds reached"
                 }
-                className="rounded border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex h-9 items-center gap-2 rounded-lg border border-white/[0.10] bg-[#232325] px-4 text-[13px] font-medium text-[#ededed] transition-colors duration-150 hover:border-white/[0.18] hover:bg-[#2b2b2e] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6] disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Request Revision
+                <RotateCcw className="h-3.5 w-3.5 text-[#a1a1a6]" strokeWidth={1.5} />
+                <span>Request Revision</span>
               </button>
             )}
 
@@ -281,47 +316,48 @@ export function ReviewPanel({
               type="button"
               disabled={isSubmitting}
               onClick={() => void handleAction("REJECT")}
-              className="rounded border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex h-9 items-center gap-2 rounded-lg border border-white/[0.08] bg-transparent px-4 text-[13px] font-medium text-[#a1a1a6] transition-colors duration-150 hover:border-[#e5484d]/40 hover:bg-[#e5484d]/10 hover:text-[#f39a9d] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e5484d] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Reject
+              <X className="h-4 w-4" strokeWidth={1.5} />
+              <span>Reject</span>
             </button>
           </div>
 
           {!canRevise && (isAwaitingApproval || isEscalatedHuman) && (
-            <p className="text-[11px] text-amber-300/90">
+            <p className="font-mono text-xs tabular-nums text-[#e5a93c]">
               Revision limit reached ({revisionRound}/{maxRevisionRounds}). Only{" "}
-              {isAwaitingApproval ? "Approve or Reject" : "Reject"} remains available.
+              {isAwaitingApproval ? "Approve or Reject" : "Reject"} remains available
             </p>
           )}
         </div>
       ) : (
-        <div className="rounded border border-slate-800 bg-slate-950/70 px-3 py-2.5 text-xs text-slate-400">
+        <div className="rounded-lg border border-white/[0.08] bg-[#141415] px-4 py-3 text-xs text-[#a1a1a6]">
           {status === "APPROVED" && (
-            <div className="space-y-1 text-emerald-300">
-              <p className="font-medium">Patch approved and exported.</p>
+            <div className="space-y-1 text-[#4cc38a]">
+              <p className="font-medium">Patch approved and exported</p>
               {exportPatchPath && (
-                <p className="font-mono text-[11px] text-slate-300">
+                <p className="font-mono text-xs text-[#a1a1a6]">
                   Patch file: {exportPatchPath}
                 </p>
               )}
               {exportBranchName && (
-                <p className="font-mono text-[11px] text-slate-300">
+                <p className="font-mono text-xs text-[#a1a1a6]">
                   Local branch: {exportBranchName}
                 </p>
               )}
             </div>
           )}
           {status === "REJECTED" && (
-            <p className="text-rose-300">Run rejected by operator.</p>
+            <p className="text-[#f39a9d]">Rejected by operator</p>
           )}
           {status === "UNREPRODUCIBLE" && (
-            <p className="text-zinc-300">
-              Failure could not be reproduced in the baseline sandbox check.
+            <p className="text-[#a1a1a6]">
+              Baseline tests already passed in the sandbox
             </p>
           )}
           {(status === "QUEUED" || status === "RUNNING") && (
             <p>
-              Pipeline execution is active. Review controls will unlock when the run reaches a human gate.
+              Pipeline running. Review controls unlock at the human gate
             </p>
           )}
         </div>

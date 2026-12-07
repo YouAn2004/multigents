@@ -409,8 +409,8 @@ describe("MultiGents Dashboard", () => {
 
     expect(await screen.findByText(/Missing guard for b == 0/)).toBeInTheDocument();
     expect(screen.getByText("Triaged division failure")).toBeInTheDocument();
-    expect(screen.getByText("+ if b == 0:")).toHaveClass("text-emerald-300");
-    expect(screen.getByText("- return a / b")).toHaveClass("text-rose-300");
+    expect(screen.getByText("+ if b == 0:")).toHaveAttribute("data-diff-kind", "add");
+    expect(screen.getByText("- return a / b")).toHaveAttribute("data-diff-kind", "remove");
 
     expect(lastSource).not.toBeNull();
     act(() => {
@@ -694,30 +694,26 @@ describe("MultiGents Dashboard", () => {
     const { rerender } = render(<PipelineTimeline status="RUNNING" events={events} />);
 
     const schemaBadge = screen.getByText("schema_retry");
-    expect(schemaBadge).toHaveClass("bg-amber-500/20", "text-amber-200");
-    expect(schemaBadge).not.toHaveClass("bg-sky-500/10");
+    expect(schemaBadge).toHaveAttribute("data-event-tone", "warning");
 
     const patchRejectedBadge = screen.getByText("patch_rejected");
-    expect(patchRejectedBadge).toHaveClass("bg-orange-500/20", "text-orange-200");
-    expect(patchRejectedBadge).not.toHaveClass("bg-sky-500/10");
+    expect(patchRejectedBadge).toHaveAttribute("data-event-tone", "warning");
 
     const verFailedBadge = screen.getByText("verification_failed");
-    expect(verFailedBadge).toHaveClass("bg-rose-500/20", "text-rose-200");
-    expect(verFailedBadge).not.toHaveClass("bg-sky-500/10");
+    expect(verFailedBadge).toHaveAttribute("data-event-tone", "error");
 
-    expect(screen.getByText("infra_retry")).toHaveClass("bg-purple-500/20", "text-purple-200");
-    expect(screen.getByText("sandbox_timeout")).toHaveClass("bg-red-500/20", "text-red-200");
-    expect(screen.getByText("unreproducible")).toHaveClass("bg-zinc-500/20", "text-zinc-200");
-    expect(screen.getByText("node_error")).toHaveClass("bg-rose-500/20", "text-rose-200");
-    expect(screen.getByText("pause_infra")).toHaveClass("bg-purple-500/20", "text-purple-200");
-    expect(screen.getByText("escalate")).toHaveClass("bg-orange-500/20", "text-orange-200");
-    expect(screen.getByText("retry_coder")).toHaveClass("bg-amber-500/20", "text-amber-200");
+    expect(screen.getByText("infra_retry")).toHaveAttribute("data-event-tone", "infra");
+    expect(screen.getByText("sandbox_timeout")).toHaveAttribute("data-event-tone", "error");
+    expect(screen.getByText("unreproducible")).toHaveAttribute("data-event-tone", "neutral");
+    expect(screen.getByText("node_error")).toHaveAttribute("data-event-tone", "error");
+    expect(screen.getByText("pause_infra")).toHaveAttribute("data-event-tone", "infra");
+    expect(screen.getByText("escalate")).toHaveAttribute("data-event-tone", "warning");
+    expect(screen.getByText("retry_coder")).toHaveAttribute("data-event-tone", "warning");
 
     const nodeExitBadges = screen.getAllByText("node_exit");
     expect(nodeExitBadges).toHaveLength(2);
     for (const badge of nodeExitBadges) {
-      expect(badge).toHaveClass("bg-emerald-500/15", "text-emerald-300");
-      expect(badge).not.toHaveClass("bg-sky-500/10");
+      expect(badge).toHaveAttribute("data-event-tone", "success");
     }
 
     // When the latest event is a terminal node_exit for Triage while RUNNING, Triage is completed.

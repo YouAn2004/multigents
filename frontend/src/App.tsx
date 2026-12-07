@@ -108,7 +108,7 @@ export default function App() {
       setEvents(detail.events);
     } catch (error) {
       setActionError(
-        error instanceof Error ? error.message : "Failed to load run details."
+        error instanceof Error ? error.message : "Failed to load run details"
       );
     }
   }, []);
@@ -136,6 +136,11 @@ export default function App() {
   const isSelectedRunActive =
     selectedRunStatus === "QUEUED" || selectedRunStatus === "RUNNING";
 
+  const hasAnyActiveRun = useMemo(
+    () => runs.some((r) => r.status === "QUEUED" || r.status === "RUNNING"),
+    [runs]
+  );
+
   useEffect(() => {
     if (!selectedRunId) {
       setSelectedRun(null);
@@ -162,7 +167,7 @@ export default function App() {
           return;
         }
         setActionError(
-          error instanceof Error ? error.message : "Failed to load run details."
+          error instanceof Error ? error.message : "Failed to load run details"
         );
       });
 
@@ -262,10 +267,7 @@ export default function App() {
   }, [selectedRunId, isSelectedRunActive]);
 
   useEffect(() => {
-    const hasActiveRun = runs.some(
-      (r) => r.status === "QUEUED" || r.status === "RUNNING"
-    );
-    if (!hasActiveRun) {
+    if (!hasAnyActiveRun) {
       return;
     }
 
@@ -279,7 +281,7 @@ export default function App() {
     return () => {
       window.clearInterval(pollTimer);
     };
-  }, [runs, selectedRunId, isSelectedRunActive, refreshSelectedRun]);
+  }, [hasAnyActiveRun, selectedRunId, isSelectedRunActive, refreshSelectedRun]);
 
   const handleCreateRun = async (config: RunConfig) => {
     setIsLaunching(true);
@@ -290,7 +292,7 @@ export default function App() {
       await refreshSelectedRun(created.run_id);
     } catch (error) {
       setLaunchError(
-        error instanceof Error ? error.message : "Failed to launch pipeline run."
+        error instanceof Error ? error.message : "Failed to launch pipeline run"
       );
     } finally {
       setIsLaunching(false);
@@ -312,7 +314,7 @@ export default function App() {
       return true;
     } catch (error) {
       setActionError(
-        error instanceof Error ? error.message : "Failed to submit human decision."
+        error instanceof Error ? error.message : "Failed to submit human decision"
       );
       return false;
     } finally {
@@ -326,7 +328,7 @@ export default function App() {
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 lg:h-screen lg:flex-row lg:overflow-hidden">
+    <div className="flex min-h-screen flex-col bg-[#141415] text-[#ededed] lg:h-screen lg:flex-row lg:overflow-hidden">
       <Sidebar
         health={health}
         benchmarks={benchmarks}
@@ -338,39 +340,50 @@ export default function App() {
         errorMessage={launchError}
       />
 
-      <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+      <main className="flex-1 overflow-y-auto p-6">
         {selectedRun ? (
-          <div className="mx-auto max-w-5xl space-y-4">
-            <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900/70 px-4 py-3">
+          <div className="mx-auto max-w-[1440px] space-y-6">
+            <header className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/[0.08] bg-[#19191b] px-5 py-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm font-semibold text-slate-100">
+                  <span className="font-mono text-sm font-medium text-[#ededed]">
                     {selectedRun.run_id}
                   </span>
-                  <span className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                  <span className="rounded border border-white/[0.10] bg-[#141415] px-2 py-0.5 font-mono text-[11px] text-[#a1a1a6]">
                     {selectedRun.model}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate font-mono text-xs text-slate-400">
+                <p className="mt-1 truncate font-mono text-xs text-[#85858b]">
                   {selectedRun.config.repo_path}
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-slate-300">
-                <span>
-                  Repairs: {selectedRun.repair_attempt}/
-                  {selectedRun.config.budget.max_repair_attempts}
+              <div className="flex flex-wrap items-center gap-4 font-mono text-xs tabular-nums">
+                <span className="text-[#85858b]">
+                  Repairs{" "}
+                  <span className="font-medium text-[#ededed]">
+                    {selectedRun.repair_attempt}/{selectedRun.config.budget.max_repair_attempts}
+                  </span>
                 </span>
-                <span>
-                  Revisions: {selectedRun.revision_round}/
-                  {selectedRun.config.budget.max_revision_rounds}
+                <span className="h-3 w-px bg-white/[0.08]" aria-hidden="true" />
+                <span className="text-[#85858b]">
+                  Revisions{" "}
+                  <span className="font-medium text-[#ededed]">
+                    {selectedRun.revision_round}/{selectedRun.config.budget.max_revision_rounds}
+                  </span>
                 </span>
-                <span>Duration: {selectedRun.duration_ms} ms</span>
+                <span className="h-3 w-px bg-white/[0.08]" aria-hidden="true" />
+                <span className="text-[#85858b]">
+                  Duration{" "}
+                  <span className="font-medium text-[#ededed]">
+                    {selectedRun.duration_ms} ms
+                  </span>
+                </span>
               </div>
             </header>
 
             {actionError && (
-              <div className="rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              <div className="rounded-lg border border-[#e5484d]/30 bg-[#e5484d]/10 px-4 py-3 text-xs text-[#f39a9d]">
                 {actionError}
               </div>
             )}
@@ -398,13 +411,13 @@ export default function App() {
             />
           </div>
         ) : (
-          <div className="flex h-full min-h-64 items-center justify-center rounded-lg border border-dashed border-slate-800 bg-slate-900/30 p-8 text-center">
+          <div className="flex h-full min-h-64 items-center justify-center rounded-xl border border-dashed border-white/[0.10] bg-[#19191b]/50 p-8 text-center">
             <div className="max-w-md space-y-2">
-              <h2 className="text-sm font-semibold text-slate-200">
+              <h2 className="text-sm font-medium text-[#ededed]">
                 No run selected
               </h2>
-              <p className="text-xs text-slate-400">
-                Launch a repair run from the left sidebar or select an existing run from the queue to inspect its live SSE trace and review gate.
+              <p className="text-xs leading-relaxed text-[#85858b]">
+                Launch a repair run from the sidebar or select an existing run from the queue to inspect its trace and review gate
               </p>
             </div>
           </div>

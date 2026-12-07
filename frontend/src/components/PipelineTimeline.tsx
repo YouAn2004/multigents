@@ -1,3 +1,4 @@
+import { Activity } from "lucide-react";
 import type { RunStatus, TraceEvent } from "../types";
 
 export interface PipelineTimelineProps {
@@ -21,26 +22,36 @@ const STAGES: StageDefinition[] = [
   { id: "human_gate", label: "Human Gate", nodes: ["recovery_router", "human_gate", "finalize_export"] },
 ];
 
-const FAILURE_EVENT_STYLES: Record<string, string> = {
-  PATCH_GUARD_REJECTED: "border-orange-500/50 bg-orange-500/20 text-orange-200",
-  PATCH_REJECTED: "border-orange-500/50 bg-orange-500/20 text-orange-200",
-  SCHEMA_RETRY: "border-amber-500/50 bg-amber-500/20 text-amber-200",
-  SCHEMA_VIOLATION: "border-amber-500/50 bg-amber-500/20 text-amber-200",
-  INFRA_RETRY: "border-purple-500/50 bg-purple-500/20 text-purple-200",
-  LOOP_DETECTED: "border-rose-500/50 bg-rose-500/20 text-rose-200",
-  DUPLICATE_PATCH_LOOP: "border-rose-500/50 bg-rose-500/20 text-rose-200",
-  PAUSED_INFRA_ERROR: "border-purple-500/50 bg-purple-500/20 text-purple-200",
-  PAUSE_INFRA: "border-purple-500/50 bg-purple-500/20 text-purple-200",
-  INFRA_LLM_UNAVAILABLE: "border-purple-500/50 bg-purple-500/20 text-purple-200",
-  INFRA_DOCKER_UNAVAILABLE: "border-purple-500/50 bg-purple-500/20 text-purple-200",
-  SANDBOX_TIMEOUT: "border-red-500/50 bg-red-500/20 text-red-200",
-  VERIFICATION_FAILED: "border-rose-500/50 bg-rose-500/20 text-rose-200",
-  UNREPRODUCIBLE: "border-zinc-500/50 bg-zinc-500/20 text-zinc-200",
-  TOKEN_BUDGET_EXHAUSTED: "border-rose-500/50 bg-rose-500/20 text-rose-200",
-  WORKSPACE_ERROR: "border-rose-500/50 bg-rose-500/20 text-rose-200",
-  NODE_ERROR: "border-rose-500/50 bg-rose-500/20 text-rose-200",
-  ESCALATE: "border-orange-500/50 bg-orange-500/20 text-orange-200",
-  RETRY_CODER: "border-amber-500/50 bg-amber-500/20 text-amber-200",
+type EventTone = "success" | "warning" | "error" | "infra" | "neutral";
+
+const FAILURE_EVENT_TONES: Record<string, EventTone> = {
+  PATCH_GUARD_REJECTED: "warning",
+  PATCH_REJECTED: "warning",
+  SCHEMA_RETRY: "warning",
+  SCHEMA_VIOLATION: "warning",
+  RETRY_CODER: "warning",
+  ESCALATE: "warning",
+  INFRA_RETRY: "infra",
+  PAUSED_INFRA_ERROR: "infra",
+  PAUSE_INFRA: "infra",
+  INFRA_LLM_UNAVAILABLE: "infra",
+  INFRA_DOCKER_UNAVAILABLE: "infra",
+  LOOP_DETECTED: "error",
+  DUPLICATE_PATCH_LOOP: "error",
+  SANDBOX_TIMEOUT: "error",
+  VERIFICATION_FAILED: "error",
+  TOKEN_BUDGET_EXHAUSTED: "error",
+  WORKSPACE_ERROR: "error",
+  NODE_ERROR: "error",
+  UNREPRODUCIBLE: "neutral",
+};
+
+const EVENT_TONE_CLASSES: Record<EventTone, string> = {
+  success: "border-[#4cc38a]/25 bg-[#4cc38a]/10 text-[#4cc38a]",
+  warning: "border-[#e5a93c]/25 bg-[#e5a93c]/10 text-[#e5a93c]",
+  error: "border-[#e5484d]/30 bg-[#e5484d]/10 text-[#f39a9d]",
+  infra: "border-[#3b82f6]/30 bg-[#3b82f6]/10 text-[#93c5fd]",
+  neutral: "border-white/[0.10] bg-[#232325] text-[#a1a1a6]",
 };
 
 function normaliseEventType(eventType: string): string {
@@ -48,13 +59,13 @@ function normaliseEventType(eventType: string): string {
 }
 
 function isFailureOrRecoveryEvent(eventType: string): boolean {
-  return normaliseEventType(eventType) in FAILURE_EVENT_STYLES;
+  return normaliseEventType(eventType) in FAILURE_EVENT_TONES;
 }
 
-function getEventBadgeStyle(eventType: string): string {
+function getEventTone(eventType: string): EventTone {
   const normalised = normaliseEventType(eventType);
-  if (normalised in FAILURE_EVENT_STYLES) {
-    return FAILURE_EVENT_STYLES[normalised];
+  if (normalised in FAILURE_EVENT_TONES) {
+    return FAILURE_EVENT_TONES[normalised];
   }
   if (
     normalised === "NODE_EXIT" ||
@@ -63,9 +74,9 @@ function getEventBadgeStyle(eventType: string): string {
     normalised === "APPROVED" ||
     normalised === "HUMAN_DECISION"
   ) {
-    return "border-emerald-500/40 bg-emerald-500/15 text-emerald-300";
+    return "success";
   }
-  return "border-sky-500/30 bg-sky-500/10 text-sky-300";
+  return "neutral";
 }
 
 function getStageIndexForNode(node: string): number {
@@ -134,12 +145,36 @@ function computeStageState(
   return "pending";
 }
 
-const STAGE_CARD_CLASSES: Record<StageVisualState, string> = {
-  completed: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
-  active: "border-sky-500/60 bg-sky-500/15 text-sky-200",
-  waiting: "border-amber-500/50 bg-amber-500/15 text-amber-200",
-  error: "border-rose-500/60 bg-rose-500/15 text-rose-200",
-  pending: "border-slate-800 bg-slate-900/60 text-slate-400",
+const STAGE_DOT_CLASSES: Record<StageVisualState, string> = {
+  completed: "bg-[#4cc38a]",
+  active: "bg-[#3b82f6] animate-live-dot",
+  waiting: "bg-[#e5a93c]",
+  error: "bg-[#e5484d]",
+  pending: "bg-[#85858b]/40",
+};
+
+const STAGE_BAR_CLASSES: Record<StageVisualState, string> = {
+  completed: "bg-[#4cc38a]",
+  active: "bg-[#3b82f6]",
+  waiting: "bg-[#e5a93c]",
+  error: "bg-[#e5484d]",
+  pending: "bg-white/[0.08]",
+};
+
+const STAGE_STATE_LABELS: Record<StageVisualState, string> = {
+  completed: "Done",
+  active: "Running",
+  waiting: "Waiting",
+  error: "Failed",
+  pending: "Idle",
+};
+
+const STAGE_STATE_TEXT: Record<StageVisualState, string> = {
+  completed: "text-[#4cc38a]",
+  active: "text-[#93c5fd]",
+  waiting: "text-[#e5a93c]",
+  error: "text-[#f39a9d]",
+  pending: "text-[#85858b]",
 };
 
 function formatTimestamp(iso: string): string {
@@ -161,105 +196,129 @@ export function PipelineTimeline({
   const totalLatencyMs = events.reduce((sum, ev) => sum + (ev.latency_ms || 0), 0);
 
   return (
-    <section className="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-            Pipeline State Machine &amp; Live Trace
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-400">
-            5-stage LangGraph execution trace with real-time recovery telemetry
-          </p>
+    <section className="rounded-xl border border-white/[0.08] bg-[#19191b] p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <Activity className="h-4 w-4 text-[#85858b]" strokeWidth={1.5} />
+          <h2 className="text-sm font-medium text-[#ededed]">Pipeline trace</h2>
         </div>
 
-        <div className="flex items-center gap-3 font-mono text-xs">
-          <div className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-300">
-            Tokens:{" "}
-            <span className="font-semibold text-sky-300">
+        <div className="flex items-center gap-4 font-mono text-xs tabular-nums">
+          <span className="text-[#85858b]">
+            Tokens{" "}
+            <span className="font-medium text-[#ededed]">
               {displayedTokens.toLocaleString("en-GB")}
             </span>
-          </div>
-          <div className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-300">
-            Trace latency:{" "}
-            <span className="font-semibold text-slate-100">
+          </span>
+          <span className="h-3 w-px bg-white/[0.08]" aria-hidden="true" />
+          <span className="text-[#85858b]">
+            Latency{" "}
+            <span className="font-medium text-[#ededed]">
               {totalLatencyMs} ms
             </span>
-          </div>
+          </span>
         </div>
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+      {/* Moment 1: Connected 5-stage state-machine rail with latency share bars */}
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
         {STAGES.map((stage, index) => {
           const stageState = computeStageState(index, stage, events, status, failedNode);
           const stageLatency = events
             .filter((ev) => stage.nodes.includes(ev.node))
             .reduce((sum, ev) => sum + (ev.latency_ms || 0), 0);
+          const latencyRatio =
+            totalLatencyMs > 0
+              ? Math.max(stageLatency > 0 ? 8 : 0, Math.round((stageLatency / totalLatencyMs) * 100))
+              : stageState === "completed" || stageState === "waiting"
+                ? 100
+                : 0;
+
           return (
             <div
               key={stage.id}
               data-stage-state={stageState}
-              className={`rounded border px-3 py-2 transition ${STAGE_CARD_CLASSES[stageState]}`}
+              className={`relative flex flex-col justify-between overflow-hidden rounded-lg border p-3 transition-colors duration-150 ${
+                stageState === "active"
+                  ? "border-[#3b82f6]/40 bg-[#232325]"
+                  : stageState === "error"
+                    ? "border-[#e5484d]/30 bg-[#1f1718]"
+                    : "border-white/[0.08] bg-[#141415]"
+              }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] uppercase opacity-75">
-                  0{index + 1}
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STAGE_DOT_CLASSES[stageState]}`} />
+                  <span className="text-[13px] font-medium text-[#ededed]">
+                    {stage.label}
+                  </span>
                 </span>
-                <span className="font-mono text-[10px] uppercase">
-                  {stageState}
+                <span className={`font-mono text-[11px] ${STAGE_STATE_TEXT[stageState]}`}>
+                  {STAGE_STATE_LABELS[stageState]}
                 </span>
               </div>
-              <div className="mt-1 text-xs font-semibold">{stage.label}</div>
-              <div className="mt-1 font-mono text-[10px] opacity-80">
-                {stageLatency} ms
+
+              <div className="mt-3 flex items-center justify-between font-mono text-[11px] tabular-nums text-[#85858b]">
+                <span>0{index + 1}</span>
+                <span>{stageLatency} ms</span>
+              </div>
+
+              <div className="mt-2 h-0.5 w-full overflow-hidden rounded bg-white/[0.06]">
+                <div
+                  className={`h-full ${STAGE_BAR_CLASSES[stageState]}`}
+                  style={{ width: `${latencyRatio}%` }}
+                />
               </div>
             </div>
           );
         })}
       </div>
 
-      <div className="rounded border border-slate-800 bg-slate-950/80">
-        <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
-          <span className="text-xs font-medium text-slate-300">
-            SSE Event Timeline
+      <div className="overflow-hidden rounded-lg border border-white/[0.08] bg-[#141415]">
+        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-2">
+          <span className="text-xs font-medium text-[#a1a1a6]">
+            Event log
           </span>
-          <span className="font-mono text-[11px] text-slate-500">
+          <span className="font-mono text-xs tabular-nums text-[#85858b]">
             {events.length} events
           </span>
         </div>
 
         {events.length === 0 ? (
-          <div className="px-3 py-6 text-center text-xs text-slate-500">
-            Waiting for pipeline events...
+          <div className="px-4 py-8 text-center text-xs text-[#85858b]">
+            Waiting for events
           </div>
         ) : (
-          <ul className="max-h-64 divide-y divide-slate-800/80 overflow-y-auto">
+          <ul className="max-h-64 divide-y divide-white/[0.06] overflow-y-auto">
             {events.map((ev, idx) => {
+              const tone = getEventTone(ev.event_type);
               const highlighted = isFailureOrRecoveryEvent(ev.event_type);
               return (
                 <li
                   key={`${ev.timestamp}-${ev.node}-${ev.event_type}-${idx}`}
-                  className={`flex flex-col gap-1.5 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between ${
-                    highlighted ? "bg-rose-950/20" : ""
+                  className={`flex flex-col gap-2 px-4 py-2 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                    highlighted ? "bg-[#e5484d]/[0.04]" : ""
                   }`}
                 >
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="font-mono text-[11px] text-slate-500">
+                    <span className="font-mono text-[11px] tabular-nums text-[#85858b]">
                       {formatTimestamp(ev.timestamp)}
                     </span>
-                    <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-slate-300">
+                    <span className="rounded border border-white/[0.08] bg-[#19191b] px-2 py-0.5 font-mono text-[11px] text-[#a1a1a6]">
                       {ev.node}
                     </span>
                     <span
-                      className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium ${getEventBadgeStyle(ev.event_type)}`}
+                      data-event-tone={tone}
+                      className={`rounded border px-2 py-0.5 font-mono text-[11px] font-medium ${EVENT_TONE_CLASSES[tone]}`}
                     >
                       {ev.event_type}
                     </span>
-                    <span className="truncate text-slate-200">{ev.message}</span>
+                    <span className="truncate text-[#ededed]">{ev.message}</span>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] text-slate-400">
-                    <span>{ev.latency_ms} ms</span>
-                    <span className={ev.tokens_delta > 0 ? "text-sky-300" : "text-slate-500"}>
+                  <div className="flex shrink-0 items-center gap-4 font-mono text-[11px] tabular-nums">
+                    <span className="text-[#85858b]">{ev.latency_ms} ms</span>
+                    <span className={ev.tokens_delta > 0 ? "text-[#ededed]" : "text-[#85858b]"}>
                       +{ev.tokens_delta} tok
                     </span>
                   </div>

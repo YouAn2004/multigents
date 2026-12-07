@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { ChevronDown, Play, SlidersHorizontal, Terminal } from "lucide-react";
 import type {
   BenchmarkCase,
   HealthResponse,
@@ -28,15 +29,26 @@ const DEFAULT_BUDGET: RunBudget = {
   sandbox_timeout_sec: 30,
 };
 
-const STATUS_PILL_CLASSES: Record<RunStatus, string> = {
-  QUEUED: "border-slate-700 bg-slate-800 text-slate-300",
-  RUNNING: "border-sky-500/40 bg-sky-500/15 text-sky-300",
-  AWAITING_APPROVAL: "border-amber-500/40 bg-amber-500/15 text-amber-300",
-  APPROVED: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
-  REJECTED: "border-rose-500/40 bg-rose-500/15 text-rose-300",
-  PAUSED_INFRA_ERROR: "border-purple-500/40 bg-purple-500/15 text-purple-300",
-  UNREPRODUCIBLE: "border-zinc-500/40 bg-zinc-500/15 text-zinc-300",
-  ESCALATED_HUMAN: "border-orange-500/40 bg-orange-500/15 text-orange-300",
+const STATUS_DOT_CLASSES: Record<RunStatus, string> = {
+  QUEUED: "bg-[#85858b]",
+  RUNNING: "bg-[#3b82f6] animate-live-dot",
+  AWAITING_APPROVAL: "bg-[#e5a93c]",
+  APPROVED: "bg-[#4cc38a]",
+  REJECTED: "bg-[#e5484d]",
+  PAUSED_INFRA_ERROR: "bg-[#e5a93c]",
+  UNREPRODUCIBLE: "bg-[#85858b]",
+  ESCALATED_HUMAN: "bg-[#e5484d]",
+};
+
+const STATUS_TEXT_CLASSES: Record<RunStatus, string> = {
+  QUEUED: "text-[#a1a1a6]",
+  RUNNING: "text-[#93c5fd]",
+  AWAITING_APPROVAL: "text-[#e5a93c]",
+  APPROVED: "text-[#4cc38a]",
+  REJECTED: "text-[#e5484d]",
+  PAUSED_INFRA_ERROR: "text-[#e5a93c]",
+  UNREPRODUCIBLE: "text-[#a1a1a6]",
+  ESCALATED_HUMAN: "text-[#e5484d]",
 };
 
 function getBenchmarkId(item: BenchmarkCase, index: number): string {
@@ -46,6 +58,11 @@ function getBenchmarkId(item: BenchmarkCase, index: number): string {
 function getBenchmarkLabel(item: BenchmarkCase, index: number): string {
   return String(item.title ?? item.name ?? item.case_id ?? item.id ?? `Benchmark ${index + 1}`);
 }
+
+const INPUT_CLASS =
+  "w-full rounded-lg border border-white/[0.08] bg-[#141415] px-3 py-2 text-[13px] text-[#ededed] placeholder:text-[#85858b] transition-colors duration-150 hover:border-white/[0.14] focus-visible:border-[#3b82f6] focus-visible:outline-none";
+
+const MONO_INPUT_CLASS = `${INPUT_CLASS} font-mono text-xs`;
 
 export function Sidebar({
   health,
@@ -63,6 +80,7 @@ export function Sidebar({
   const [testCommand, setTestCommand] = useState<string>("pytest -q");
   const [allowTestEdits, setAllowTestEdits] = useState<boolean>(false);
   const [budget, setBudget] = useState<RunBudget>(DEFAULT_BUDGET);
+  const [showBudgets, setShowBudgets] = useState<boolean>(false);
 
   const handleBenchmarkChange = (value: string) => {
     setSelectedBenchmark(value);
@@ -110,50 +128,52 @@ export function Sidebar({
     { key: "postgres", label: "Postgres", data: health?.postgres },
   ];
 
+  const compactTokenCap = `${Math.round(budget.max_total_tokens / 1000)}k tok`;
+
   return (
-    <aside className="flex h-full w-full flex-col border-r border-slate-800 bg-slate-900/70 lg:w-96 lg:shrink-0">
-      <div className="border-b border-slate-800 px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-sm font-semibold tracking-wide text-slate-100">
+    <aside className="flex h-full w-full flex-col border-b border-white/[0.08] bg-[#0f0f10] lg:w-[304px] lg:shrink-0 lg:border-r lg:border-b-0">
+      <div className="border-b border-white/[0.08] p-4">
+        <div className="flex items-center gap-2">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[#232325] text-[#ededed]">
+            <Terminal className="h-3.5 w-3.5" strokeWidth={1.5} />
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-[15px] font-medium leading-tight text-[#ededed]">
               MultiGents
             </h1>
-            <p className="text-xs text-slate-400">
-              Local Autonomous Repair Console
-            </p>
+            <p className="text-xs text-[#85858b]">Local repair console</p>
           </div>
-          <span className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
-            HITL v1
-          </span>
         </div>
 
-        <section aria-label="System health" className="mt-3 grid grid-cols-3 gap-1.5">
+        <section aria-label="System health" className="mt-4 grid grid-cols-3 gap-2">
           {healthEntries.map(({ key, label, data }) => {
             const ok = data?.ok ?? false;
-            const tone =
+            const dotClass =
               data === undefined
-                ? "border-slate-700 bg-slate-800/80 text-slate-400"
+                ? "bg-[#85858b]"
                 : ok
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                  : "border-rose-500/40 bg-rose-500/15 text-rose-300";
-            const dot =
+                  ? "bg-[#4cc38a]"
+                  : "bg-[#e5484d]";
+            const statusText =
+              data === undefined ? "..." : ok ? "Ready" : "Down";
+            const statusClass =
               data === undefined
-                ? "bg-slate-500"
+                ? "text-[#85858b]"
                 : ok
-                  ? "bg-emerald-400"
-                  : "bg-rose-400";
+                  ? "text-[#a1a1a6]"
+                  : "text-[#e5484d]";
             return (
               <div
                 key={key}
-                title={data?.detail ?? "Checking status..."}
-                className={`flex items-center justify-between rounded border px-2 py-1 text-xs ${tone}`}
+                title={data?.detail ?? "Checking status"}
+                className="flex flex-col gap-1 rounded-lg border border-white/[0.08] bg-[#19191b] px-2 py-2"
               >
-                <span className="flex items-center gap-1.5 font-medium">
-                  <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
-                  {label}
+                <span className="flex items-center gap-1.5 text-xs font-medium text-[#ededed]">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                  <span className="truncate">{label}</span>
                 </span>
-                <span className="font-mono text-[10px] uppercase">
-                  {data === undefined ? "..." : ok ? "OK" : "ERR"}
+                <span className={`font-mono text-[11px] tabular-nums ${statusClass}`}>
+                  {statusText}
                 </span>
               </div>
             );
@@ -161,18 +181,14 @@ export function Sidebar({
         </section>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-3 border-b border-slate-800 p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-            Run Launcher
-          </h2>
-        </div>
+      <form onSubmit={handleSubmit} className="space-y-3 border-b border-white/[0.08] p-4">
+        <h2 className="text-[13px] font-medium text-[#ededed]">Run launcher</h2>
 
         {benchmarks.length > 0 && (
-          <div>
+          <div className="space-y-1">
             <label
               htmlFor="benchmark-select"
-              className="mb-1 block text-xs font-medium text-slate-300"
+              className="block text-xs text-[#a1a1a6]"
             >
               Benchmark case
             </label>
@@ -180,7 +196,7 @@ export function Sidebar({
               id="benchmark-select"
               value={selectedBenchmark}
               onChange={(e) => handleBenchmarkChange(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+              className={INPUT_CLASS}
             >
               <option value="">Custom local repository</option>
               {benchmarks.map((item, idx) => {
@@ -195,10 +211,10 @@ export function Sidebar({
           </div>
         )}
 
-        <div>
+        <div className="space-y-1">
           <label
             htmlFor="repo-path"
-            className="mb-1 block text-xs font-medium text-slate-300"
+            className="block text-xs text-[#a1a1a6]"
           >
             Repository path
           </label>
@@ -207,33 +223,33 @@ export function Sidebar({
             type="text"
             value={repoPath}
             onChange={(e) => setRepoPath(e.target.value)}
-            placeholder="C:\repos\target-service"
-            className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-sky-500 focus:outline-none"
+            placeholder="C:\repos\service"
+            className={MONO_INPUT_CLASS}
           />
         </div>
 
-        <div>
+        <div className="space-y-1">
           <label
             htmlFor="bug-report"
-            className="mb-1 block text-xs font-medium text-slate-300"
+            className="block text-xs text-[#a1a1a6]"
           >
-            Bug report / CI log
+            Bug report or CI log
           </label>
           <textarea
             id="bug-report"
             rows={3}
             value={bugReport}
             onChange={(e) => setBugReport(e.target.value)}
-            placeholder="Paste failing stack trace or bug description..."
-            className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-sky-500 focus:outline-none"
+            placeholder="Paste stack trace or failing test output"
+            className={MONO_INPUT_CLASS}
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1">
             <label
               htmlFor="test-command"
-              className="mb-1 block text-xs font-medium text-slate-300"
+              className="block text-xs text-[#a1a1a6]"
             >
               Test command
             </label>
@@ -242,119 +258,132 @@ export function Sidebar({
               type="text"
               value={testCommand}
               onChange={(e) => setTestCommand(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+              className={MONO_INPUT_CLASS}
             />
           </div>
-          <div className="flex items-end pb-1">
+          <div className="flex items-end pb-2">
             <label
               htmlFor="allow-test-edits"
-              className="flex cursor-pointer items-center gap-2 text-xs text-slate-300"
+              className="flex cursor-pointer items-center gap-2 text-xs text-[#a1a1a6] transition-colors duration-150 hover:text-[#ededed]"
             >
               <input
                 id="allow-test-edits"
                 type="checkbox"
                 checked={allowTestEdits}
                 onChange={(e) => setAllowTestEdits(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 text-sky-500 focus:ring-sky-500"
+                className="h-4 w-4 rounded border-white/[0.16] bg-[#141415] accent-[#3b82f6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
               />
               Allow test edits
             </label>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label
-              htmlFor="budget-repairs"
-              className="mb-1 block text-[11px] text-slate-400"
-            >
-              Max repair attempts
-            </label>
-            <input
-              id="budget-repairs"
-              type="number"
-              min={1}
-              max={10}
-              value={budget.max_repair_attempts}
-              onChange={(e) =>
-                setBudget((prev) => ({
-                  ...prev,
-                  max_repair_attempts: Number(e.target.value) || 1,
-                }))
-              }
-              className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="budget-revisions"
-              className="mb-1 block text-[11px] text-slate-400"
-            >
-              Max revision rounds
-            </label>
-            <input
-              id="budget-revisions"
-              type="number"
-              min={1}
-              max={10}
-              value={budget.max_revision_rounds}
-              onChange={(e) =>
-                setBudget((prev) => ({
-                  ...prev,
-                  max_revision_rounds: Number(e.target.value) || 1,
-                }))
-              }
-              className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="budget-tokens"
-              className="mb-1 block text-[11px] text-slate-400"
-            >
-              Max tokens
-            </label>
-            <input
-              id="budget-tokens"
-              type="number"
-              min={1000}
-              step={1000}
-              value={budget.max_total_tokens}
-              onChange={(e) =>
-                setBudget((prev) => ({
-                  ...prev,
-                  max_total_tokens: Number(e.target.value) || 1000,
-                }))
-              }
-              className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="budget-timeout"
-              className="mb-1 block text-[11px] text-slate-400"
-            >
-              Sandbox timeout (s)
-            </label>
-            <input
-              id="budget-timeout"
-              type="number"
-              min={5}
-              max={300}
-              value={budget.sandbox_timeout_sec}
-              onChange={(e) =>
-                setBudget((prev) => ({
-                  ...prev,
-                  sandbox_timeout_sec: Number(e.target.value) || 30,
-                }))
-              }
-              className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-            />
-          </div>
+        <div className="rounded-lg border border-white/[0.08] bg-[#141415]">
+          <button
+            type="button"
+            onClick={() => setShowBudgets((prev) => !prev)}
+            aria-expanded={showBudgets}
+            className="flex w-full items-center justify-between px-3 py-2 text-xs text-[#a1a1a6] transition-colors duration-150 hover:text-[#ededed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
+          >
+            <span className="flex items-center gap-2">
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#85858b]" strokeWidth={1.5} />
+              <span>Budget limits</span>
+            </span>
+            <span className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-[#85858b]">
+              <span>
+                {budget.max_repair_attempts}r · {compactTokenCap} · {budget.sandbox_timeout_sec}s
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-150 ${showBudgets ? "rotate-180" : ""}`}
+                strokeWidth={1.5}
+              />
+            </span>
+          </button>
+
+          {showBudgets && (
+            <div className="grid grid-cols-2 gap-3 border-t border-white/[0.08] p-3">
+              <div className="space-y-1">
+                <label htmlFor="budget-repairs" className="block text-xs text-[#85858b]">
+                  Max repair attempts
+                </label>
+                <input
+                  id="budget-repairs"
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={budget.max_repair_attempts}
+                  onChange={(e) =>
+                    setBudget((prev) => ({
+                      ...prev,
+                      max_repair_attempts: Number(e.target.value) || 1,
+                    }))
+                  }
+                  className={`${MONO_INPUT_CLASS} tabular-nums`}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="budget-revisions" className="block text-xs text-[#85858b]">
+                  Max revision rounds
+                </label>
+                <input
+                  id="budget-revisions"
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={budget.max_revision_rounds}
+                  onChange={(e) =>
+                    setBudget((prev) => ({
+                      ...prev,
+                      max_revision_rounds: Number(e.target.value) || 1,
+                    }))
+                  }
+                  className={`${MONO_INPUT_CLASS} tabular-nums`}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="budget-tokens" className="block text-xs text-[#85858b]">
+                  Max tokens
+                </label>
+                <input
+                  id="budget-tokens"
+                  type="number"
+                  min={1000}
+                  step={1000}
+                  value={budget.max_total_tokens}
+                  onChange={(e) =>
+                    setBudget((prev) => ({
+                      ...prev,
+                      max_total_tokens: Number(e.target.value) || 1000,
+                    }))
+                  }
+                  className={`${MONO_INPUT_CLASS} tabular-nums`}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="budget-timeout" className="block text-xs text-[#85858b]">
+                  Sandbox timeout (s)
+                </label>
+                <input
+                  id="budget-timeout"
+                  type="number"
+                  min={5}
+                  max={300}
+                  value={budget.sandbox_timeout_sec}
+                  onChange={(e) =>
+                    setBudget((prev) => ({
+                      ...prev,
+                      sandbox_timeout_sec: Number(e.target.value) || 30,
+                    }))
+                  }
+                  className={`${MONO_INPUT_CLASS} tabular-nums`}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {errorMessage && (
-          <p className="rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300">
+          <p className="rounded-lg border border-[#e5484d]/30 bg-[#e5484d]/10 px-3 py-2 text-xs text-[#f39a9d]">
             {errorMessage}
           </p>
         )}
@@ -362,26 +391,25 @@ export function Sidebar({
         <button
           type="submit"
           disabled={isSubmitting || !repoPath.trim() || !bugReport.trim()}
-          className="w-full rounded bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-[#ededed] px-4 text-[13px] font-medium text-[#141415] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors duration-150 hover:bg-white active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6] disabled:cursor-not-allowed disabled:opacity-40"
         >
-          {isSubmitting ? "Launching..." : "Launch Run"}
+          <Play className="h-3.5 w-3.5" strokeWidth={1.5} />
+          <span>{isSubmitting ? "Launching..." : "Launch Run"}</span>
         </button>
       </form>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-            Run Queue
-          </h2>
-          <span className="font-mono text-[11px] text-slate-400">
+        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
+          <h2 className="text-[13px] font-medium text-[#ededed]">Run queue</h2>
+          <span className="font-mono text-xs tabular-nums text-[#85858b]">
             {runs.length}
           </span>
         </div>
 
-        <div className="flex-1 space-y-1.5 overflow-y-auto p-3">
+        <div className="flex-1 space-y-2 overflow-y-auto p-3">
           {runs.length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-500">
-              No pipeline runs recorded yet.
+            <p className="py-8 text-center text-xs text-[#85858b]">
+              No runs yet
             </p>
           ) : (
             runs.map((run) => {
@@ -391,28 +419,33 @@ export function Sidebar({
                   key={run.run_id}
                   type="button"
                   onClick={() => onSelectRun(run.run_id)}
-                  className={`w-full rounded border p-2.5 text-left transition ${
+                  className={`w-full rounded-lg border p-3 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6] ${
                     selected
-                      ? "border-sky-500/60 bg-slate-800/90"
-                      : "border-slate-800 bg-slate-950/60 hover:border-slate-700 hover:bg-slate-800/50"
+                      ? "border-white/[0.14] bg-[#232325] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                      : "border-white/[0.06] bg-[#141415] hover:border-white/[0.12] hover:bg-[#19191b]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-mono text-xs font-medium text-slate-200">
-                      {run.run_id}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASSES[run.status]}`}
+                      />
+                      <span className="truncate font-mono text-xs font-medium text-[#ededed]">
+                        {run.run_id}
+                      </span>
                     </span>
                     <span
-                      className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${STATUS_PILL_CLASSES[run.status]}`}
+                      className={`shrink-0 font-mono text-[11px] ${STATUS_TEXT_CLASSES[run.status]}`}
                     >
                       {run.status}
                     </span>
                   </div>
-                  <p className="mt-1 truncate text-xs text-slate-400">
+                  <p className="mt-2 truncate text-xs text-[#a1a1a6]">
                     {run.config.bug_report}
                   </p>
-                  <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-500">
+                  <div className="mt-2 flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-[#85858b]">
                     <span className="truncate">{run.config.repo_path}</span>
-                    <span className="shrink-0">{run.tokens_used} tok</span>
+                    <span className="shrink-0">{run.tokens_used.toLocaleString("en-GB")} tok</span>
                   </div>
                 </button>
               );
