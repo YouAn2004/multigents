@@ -17,6 +17,7 @@ _FORBIDDEN_SHELL_CHARS = (";", "&", "|", "`", "$", ">", "<", "\n", "\r")
 _DRIVE_PREFIX_PATTERN = re.compile(r"^[A-Za-z]:")
 _SANDBOX_ENV = {
     "PYTHONDONTWRITEBYTECODE": "1",
+    "PYTHONPATH": "/workspace",
     "HOME": "/tmp",
     "RUFF_CACHE_DIR": "/tmp/.ruff_cache",
     "PYTEST_CACHE_DIR": "/tmp/.pytest_cache",
@@ -226,7 +227,7 @@ class DockerSandboxRunner:
         image: str = "multigents-sandbox:latest",
     ) -> SandboxResult:
         """Validate test_command and run pytest inside an isolated container."""
-        command = validate_pytest_command(test_command)
+        command = [*validate_pytest_command(test_command), "-o", "cache_dir=/tmp/.pytest_cache"]
         return self._run_container(
             workspace_path=workspace_path,
             command=command,
@@ -245,7 +246,7 @@ class DockerSandboxRunner:
         """Validate relative file paths and run ruff check inside a read-only container."""
         workspace_root = Path(workspace_path).resolve()
         safe_files = [_normalise_relative_file_path(path, workspace_root) for path in files]
-        command = ["ruff", "check", *safe_files]
+        command = ["ruff", "check", "--ignore", "EXE002", *safe_files]
         return self._run_container(
             workspace_path=workspace_root,
             command=command,

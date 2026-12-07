@@ -105,7 +105,13 @@ def test_docker_sandbox_passes_strict_isolation_flags_and_removes_container(
     mock_client.containers.create.assert_called_once()
     create_kwargs = mock_client.containers.create.call_args.kwargs
     assert create_kwargs["image"] == "multigents-sandbox:latest"
-    assert create_kwargs["command"] == ["pytest", "-q", "tests/test_a.py"]
+    assert create_kwargs["command"] == [
+        "pytest",
+        "-q",
+        "tests/test_a.py",
+        "-o",
+        "cache_dir=/tmp/.pytest_cache",
+    ]
     assert create_kwargs["working_dir"] == "/workspace"
     assert create_kwargs["detach"] is True
     assert create_kwargs["network_mode"] == "none"
@@ -120,6 +126,7 @@ def test_docker_sandbox_passes_strict_isolation_flags_and_removes_container(
     }
     assert create_kwargs["environment"] == {
         "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONPATH": "/workspace",
         "HOME": "/tmp",
         "RUFF_CACHE_DIR": "/tmp/.ruff_cache",
         "PYTEST_CACHE_DIR": "/tmp/.pytest_cache",
@@ -270,7 +277,14 @@ def test_run_ruff_validates_relative_paths_and_runs_ruff_check(tmp_path: Path) -
     assert res.timed_out is False
 
     create_kwargs = mock_client.containers.create.call_args.kwargs
-    assert create_kwargs["command"] == ["ruff", "check", "src/app.py", "tests/test_app.py"]
+    assert create_kwargs["command"] == [
+        "ruff",
+        "check",
+        "--ignore",
+        "EXE002",
+        "src/app.py",
+        "tests/test_app.py",
+    ]
     assert create_kwargs["volumes"] == {
         str(tmp_path.resolve()): {"bind": "/workspace", "mode": "ro"}
     }
