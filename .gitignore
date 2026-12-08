@@ -6,7 +6,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
-data/runs/
+data/
 .env
 frontend/node_modules/
 frontend/dist/
